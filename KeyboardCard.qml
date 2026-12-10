@@ -128,6 +128,7 @@ StyledRect {
                 SplitAdjustOverlay {
                     anchors.fill: parent
                     backend: root.backend
+                    moveTarget: root.targetWindow
                     boardWidth: keyboard.targetWidth
                     leftWidth: keyboard.leftClusterWidth
                     rightWidth: keyboard.rightClusterWidth

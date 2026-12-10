@@ -79,6 +79,13 @@ PluginSettings {
     }
 
     ToggleSetting {
+        settingKey: "autoShowNoKeyboard"
+        label: "无物理键盘时自动弹出"
+        description: "启动时若检测不到物理键盘（/dev/input/by-path/*-event-kbd），自动打开虚拟键盘。另外，Fcitx5 发出 ShowVirtualKeyboard 时也会弹出。Wayland 不向 shell 暴露任意应用的输入焦点，所以无法在“点进输入框”时无条件自动弹出。"
+        defaultValue: true
+    }
+
+    ToggleSetting {
         settingKey: "haptics"
         label: "触感反馈"
         description: "按下按键时触发平板线性马达。没有马达的硬件上会静默跳过，不会报错。"

@@ -7,15 +7,19 @@ import "layout-split.js" as SplitLayout
 
 // Visual edit mode for the key area.
 //
-// Split: the two inner edges (teal bars) shrink or grow their thumb cluster,
-// and the round grip moves the split point; dragging it vertically changes the
-// gap. Full/paged layouts are one area: the grip scales key width (horizontal)
-// and height (vertical). Everything writes straight into KeyboardBackend, so
-// the live layout and the persisted settings are the same numbers.
+// A frame covers the whole board with eight resize handles: left/right edges
+// (and corners) change key width, top/bottom edges change key height, so the
+// board grows or shrinks from whichever side you drag. Dragging the dimmed
+// interior moves a floating keyboard.
+//
+// Split layouts additionally show the two inner edges of the thumb clusters
+// and the round split grip, which adjust each half and the centre gap.
 Item {
     id: root
 
     required property var backend
+    // Floating window when the keyboard can be moved; null when docked.
+    property var moveTarget: null
     property real boardWidth: 0
     property real leftWidth: 0
     property real rightWidth: 0
@@ -25,12 +29,9 @@ Item {
     visible: !!root.backend && root.backend.adjustMode
     z: 200
 
-    readonly property real minGap: root.boardWidth * SplitLayout.GAP_MIN_PERCENT / 100
-    readonly property real maxGap: root.boardWidth * SplitLayout.GAP_MAX_PERCENT / 100
+    readonly property real handleSize: 20
+    readonly property real handleHit: 36
 
-    // Keep the requested cluster widths while clamping the gap and offset to
-    // their settings ranges. Rounding to whole percent matches how the values
-    // are persisted and reloaded.
     function applyClusterWidths(leftTarget, rightTarget) {
         if (!root.backend || root.boardWidth <= 0)
             return;
@@ -42,18 +43,179 @@ Item {
         root.backend.splitOffsetPercent = SplitLayout.clampOffsetPercent(offsetPct);
     }
 
+    function scaleKeyWidth(startPercent, dx) {
+        if (!root.backend || root.boardWidth <= 0)
+            return;
+        root.backend.keyWidthPercent = Backend.clampKeyWidthPercent(startPercent + dx * startPercent / root.boardWidth);
+    }
+
+    function scaleKeyHeight(startPercent, dy) {
+        if (!root.backend)
+            return;
+        const height = Math.max(1, root.height);
+        root.backend.keyHeightPercent = Backend.clampKeyHeightPercent(startPercent + dy * startPercent / height);
+    }
+
     Rectangle {
         anchors.fill: parent
         radius: Theme.cornerRadius
         color: Qt.rgba(0, 0, 0, 0.55)
     }
 
-    // Swallow everything that lands on the dimmed keys.
+    // Interior drag: moves a floating keyboard, swallows clicks on the keys.
     MouseArea {
+        id: moveArea
+
         anchors.fill: parent
+        enabled: !!root.moveTarget
+        cursorShape: enabled ? Qt.SizeAllCursor : Qt.ArrowCursor
+
+        property real startX: 0
+        property real startY: 0
+
+        onPressed: mouse => {
+            startX = mouse.x;
+            startY = mouse.y;
+        }
+        onPositionChanged: mouse => {
+            if (!pressed || !root.moveTarget)
+                return;
+            root.moveTarget.moveBy(mouse.x - startX, mouse.y - startY);
+            startX = mouse.x;
+            startY = mouse.y;
+        }
     }
 
-    // Inner edge of the left cluster: dragging right grows the left half.
+    // Frame outline: makes the editable area obvious, matching the grid.
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: Theme.cornerRadius - 2
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.primary
+    }
+
+    // Resize handles on all four edges and corners.
+    Repeater {
+        model: [
+            {
+                "name": "left",
+                "x": 0.0,
+                "y": 0.5,
+                "dirX": -1,
+                "dirY": 0
+            },
+            {
+                "name": "right",
+                "x": 1.0,
+                "y": 0.5,
+                "dirX": 1,
+                "dirY": 0
+            },
+            {
+                "name": "top",
+                "x": 0.5,
+                "y": 0.0,
+                "dirX": 0,
+                "dirY": -1
+            },
+            {
+                "name": "bottom",
+                "x": 0.5,
+                "y": 1.0,
+                "dirX": 0,
+                "dirY": 1
+            },
+            {
+                "name": "top-left",
+                "x": 0.0,
+                "y": 0.0,
+                "dirX": -1,
+                "dirY": -1
+            },
+            {
+                "name": "top-right",
+                "x": 1.0,
+                "y": 0.0,
+                "dirX": 1,
+                "dirY": -1
+            },
+            {
+                "name": "bottom-left",
+                "x": 0.0,
+                "y": 1.0,
+                "dirX": -1,
+                "dirY": 1
+            },
+            {
+                "name": "bottom-right",
+                "x": 1.0,
+                "y": 1.0,
+                "dirX": 1,
+                "dirY": 1
+            }
+        ]
+
+        delegate: Item {
+            id: handle
+
+            required property var modelData
+
+            width: root.handleHit
+            height: root.handleHit
+            x: root.width * modelData.x - width / 2
+            y: root.height * modelData.y - height / 2
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: root.handleSize
+                height: root.handleSize
+                radius: 4
+                color: Theme.primary
+                border.width: 2
+                border.color: Theme.primaryText
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: {
+                    if (modelData.dirY === 0)
+                        return Qt.SizeHorCursor;
+                    if (modelData.dirX === 0)
+                        return Qt.SizeVerCursor;
+                    return (modelData.dirX === modelData.dirY) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor;
+                }
+                preventStealing: true
+
+                property real startX: 0
+                property real startY: 0
+                property int startKeyWidth: 100
+                property int startKeyHeight: 100
+
+                onPressed: mouse => {
+                    startX = mouse.x;
+                    startY = mouse.y;
+                    if (!root.backend)
+                        return;
+                    startKeyWidth = root.backend.keyWidthPercent;
+                    startKeyHeight = root.backend.keyHeightPercent;
+                }
+                onPositionChanged: mouse => {
+                    if (!pressed || !root.backend)
+                        return;
+                    const dx = mouse.x - startX;
+                    const dy = mouse.y - startY;
+                    if (modelData.dirX !== 0)
+                        root.scaleKeyWidth(startKeyWidth, dx * modelData.dirX);
+                    if (modelData.dirY !== 0)
+                        root.scaleKeyHeight(startKeyHeight, dy * modelData.dirY);
+                }
+            }
+        }
+    }
+
+    // Split-only: inner edges of the two thumb clusters.
     Rectangle {
         id: leftBar
 
@@ -89,7 +251,6 @@ Item {
         }
     }
 
-    // Inner edge of the right cluster: dragging right shrinks the right half.
     Rectangle {
         id: rightBar
 
@@ -125,15 +286,15 @@ Item {
         }
     }
 
-    // Round grip: split moves the split point (horizontal) and gap (vertical);
-    // single-area scales key width (horizontal) and height (vertical).
+    // Split-only: move the split point / gap.
     Rectangle {
         id: grip
 
-        x: root.singleArea ? (parent.width - width) / 2 : root.leftWidth + root.gapWidth / 2 - width / 2
+        visible: !root.singleArea
+        x: root.leftWidth + root.gapWidth / 2 - width / 2
         y: (parent.height - height) / 2
-        width: 56
-        height: 56
+        width: 52
+        height: 52
         radius: width / 2
         color: Theme.withAlpha(Theme.surfaceText, 0.35)
         border.width: 1
@@ -142,7 +303,7 @@ Item {
         StyledText {
             anchors.centerIn: parent
             text: "✥"
-            font.pixelSize: 26
+            font.pixelSize: 24
             color: Theme.surfaceText
         }
 
@@ -155,8 +316,6 @@ Item {
             property real startY: 0
             property int startGap: 0
             property int startOffset: 0
-            property int startKeyWidth: 100
-            property int startKeyHeight: 100
 
             onPressed: mouse => {
                 startX = mouse.x;
@@ -165,25 +324,16 @@ Item {
                     return;
                 startGap = root.backend.gapPercent;
                 startOffset = root.backend.splitOffsetPercent;
-                startKeyWidth = root.backend.keyWidthPercent;
-                startKeyHeight = root.backend.keyHeightPercent;
             }
             onPositionChanged: mouse => {
                 if (!pressed || !root.backend)
                     return;
                 const dx = mouse.x - startX;
                 const dy = mouse.y - startY;
-                if (root.singleArea) {
-                    const width = Math.max(1, root.boardWidth);
-                    root.backend.keyWidthPercent = Backend.clampKeyWidthPercent(startKeyWidth + dx / width * 200);
-                    root.backend.keyHeightPercent = Backend.clampKeyHeightPercent(startKeyHeight + dy / Math.max(1, root.height) * 100);
-                    return;
-                }
-                if (Math.abs(dx) >= Math.abs(dy)) {
+                if (Math.abs(dx) >= Math.abs(dy))
                     root.backend.splitOffsetPercent = SplitLayout.clampOffsetPercent(startOffset + dx / Math.max(1, root.boardWidth) * 100);
-                } else {
+                else
                     root.backend.gapPercent = SplitLayout.clampGapPercent(startGap + dy * 0.15);
-                }
             }
         }
     }

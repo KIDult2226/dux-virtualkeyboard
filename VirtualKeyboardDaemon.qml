@@ -22,6 +22,11 @@ PluginComponent {
     readonly property bool keyboardOpen: !!(root.dockedWindow && root.dockedWindow.keyboardVisible) || !!(root.floatingWindow && root.floatingWindow.keyboardVisible)
 
     property var imeConnection: null
+    // Tablet mode: no physical keyboard attached. Probed once; the keyboard
+    // can then show itself without the user finding a hotkey.
+    property bool hasPhysicalKeyboard: false
+    property bool keyboardProbed: false
+    readonly property bool autoShowNoKeyboard: pluginService ? pluginService.loadPluginData(pluginId, "autoShowNoKeyboard", true) !== false : true
 
     KeyboardBackend {
         id: keyboardBackend
@@ -40,6 +45,15 @@ PluginComponent {
     // The shell's virtual-keyboard API lands independently of this plugin, so
     // the signal is attached dynamically and simply never connects on an
     // older shell (candidate bar hidden, keys still work through ydotool).
+    function probePhysicalKeyboard() {
+        Proc.runCommand("virtualKeyboard.kbdProbe", ["sh", "-c", "ls /dev/input/by-path/*-event-kbd 2>/dev/null | head -n1"], function (stdout, exitCode) {
+            root.hasPhysicalKeyboard = exitCode === 0 && stdout.trim() !== "";
+            root.keyboardProbed = true;
+            if (!root.hasPhysicalKeyboard && root.autoShowNoKeyboard && !root.openRequested)
+                root.openKeyboard();
+        }, 0, -1, root);
+    }
+
     function connectIme() {
         if (root.imeConnection)
             return;
@@ -64,6 +78,7 @@ PluginComponent {
     Component.onCompleted: {
         root.probeKeyBackend();
         root.connectIme();
+        Qt.callLater(root.probePhysicalKeyboard);
     }
 
     Component.onDestruction: {
@@ -196,6 +211,33 @@ PluginComponent {
             return "VIRTUALKEYBOARD_OPENED";
         }
 
+        function dock(): string {
+            root.pinned = false;
+            if (root.keyboardOpen)
+                Qt.callLater(root.switchWindowMode);
+            return "DOCKED";
+        }
+
+        function float(): string {
+            root.pinned = true;
+            if (root.keyboardOpen)
+                Qt.callLater(root.switchWindowMode);
+            return "FLOATING";
+        }
+
+        function adjust(): string {
+            keyboardBackend.adjustMode = !keyboardBackend.adjustMode;
+            if (!root.keyboardOpen)
+                root.openKeyboard();
+            return keyboardBackend.adjustMode ? "ADJUST_ON" : "ADJUST_OFF";
+        }
+
+        function physicalKeyboard(): string {
+            if (!root.keyboardProbed)
+                return "UNKNOWN";
+            return root.hasPhysicalKeyboard ? "YES" : "NO";
+        }
+
         function close(): string {
             root.closeKeyboard();
             return "VIRTUALKEYBOARD_CLOSED";
@@ -246,4 +288,5 @@ PluginComponent {
             });
         }
     }
+
 }

@@ -18,6 +18,17 @@ PanelWindow {
     // window and reopen the docked PanelWindow variant.
     signal unpinRequested
 
+    // Free positioning: the layer surface is anchored top-left, so movement is
+    // expressed as an offset on its margins. Offset and size are clamped so
+    // the keyboard cannot be dragged fully off the screen.
+    property real offsetX: 0
+    property real offsetY: 0
+
+    function moveBy(dx, dy) {
+        offsetX += dx;
+        offsetY += dy;
+    }
+
     function show() {
         const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
         if (target)
@@ -43,8 +54,8 @@ PanelWindow {
         left: true
     }
     margins {
-        top: root.screen ? Math.round(root.screen.height - root.implicitHeight - 80) : 0
-        left: root.screen ? Math.round((root.screen.width - root.implicitWidth) / 2) : 0
+        top: root.screen ? Math.round(Math.min(root.screen.height - root.implicitHeight, Math.max(0, root.screen.height - root.implicitHeight - 80 + root.offsetY))) : 0
+        left: root.screen ? Math.round(Math.min(root.screen.width - root.implicitWidth, Math.max(0, (root.screen.width - root.implicitWidth) / 2 + root.offsetX))) : 0
     }
     implicitWidth: card.width
     implicitHeight: card.height
