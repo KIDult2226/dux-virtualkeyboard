@@ -1,0 +1,143 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadQmlJs, labels } from "./qmljs.mjs";
+
+const split = loadQmlJs("layout-split.js", [
+    "leftRows",
+    "rightRows",
+    "bottomRow",
+    "clampGapPercent",
+    "gapFraction",
+    "gapWidth",
+    "clusterWidth",
+    "normalizeLayoutMode",
+    "GAP_DEFAULT_PERCENT",
+    "GAP_MIN_PERCENT",
+    "GAP_MAX_PERCENT"
+]);
+
+test("split layout has two 3-row, 5-column thumb clusters", () => {
+    assert.equal(split.leftRows.length, 3);
+    assert.equal(split.rightRows.length, 3);
+    for (const row of split.leftRows)
+        assert.equal(row.length, 5, `left row ${JSON.stringify(row.map(k => k.label))} is not 5 keys`);
+    for (const row of split.rightRows)
+        assert.equal(row.length, 5, `right row ${JSON.stringify(row.map(k => k.label))} is not 5 keys`);
+});
+
+test("split clusters follow the reference letter order", () => {
+    assert.deepEqual(labels(split.leftRows), [
+        ["q", "w", "e", "r", "t"],
+        ["a", "s", "d", "f", "g"],
+        ["Shift", "z", "x", "c", "v"]
+    ]);
+    assert.deepEqual(labels(split.rightRows), [
+        ["y", "u", "i", "o", "p"],
+        ["g", "h", "j", "k", "l"],
+        ["v", "b", "n", "m", "Backspace"]
+    ]);
+});
+
+test("g and v are duplicated on both sides of the gap", () => {
+    const gLeft = split.leftRows[1].find(key => key.label === "g");
+    const gRight = split.rightRows[1].find(key => key.label === "g");
+    assert.ok(gLeft, "g missing from the left cluster");
+    assert.ok(gRight, "g missing from the right cluster");
+    assert.equal(gLeft.keycode, 34);
+    assert.equal(gRight.keycode, 34, "the duplicated g must send the same keycode");
+
+    const vLeft = split.leftRows[2].find(key => key.label === "v");
+    const vRight = split.rightRows[2].find(key => key.label === "v");
+    assert.ok(vLeft, "v missing from the left cluster");
+    assert.ok(vRight, "v missing from the right cluster");
+    assert.equal(vLeft.keycode, 47);
+    assert.equal(vRight.keycode, 47, "the duplicated v must send the same keycode");
+});
+
+test("split clusters shift labels are uppercase letters", () => {
+    for (const row of split.leftRows.concat(split.rightRows)) {
+        for (const key of row) {
+            if (!/^[a-z]$/.test(key.label))
+                continue;
+            assert.equal(key.labelShift, key.label.toUpperCase(), `${key.label} has a wrong shift label`);
+        }
+    }
+});
+
+test("split bottom row carries page switch, comma, symmetric spaces, period, enter", () => {
+    const row = split.bottomRow;
+    assert.equal(row.length, 6);
+    assert.equal(row[0].keytype, "page");
+    assert.equal(row[0].page, "numbers");
+    assert.equal(row[0].label, "?123");
+    assert.equal(row[1].label, ",");
+    assert.equal(row[1].keycode, 51);
+    assert.equal(row[2].shape, "space");
+    assert.equal(row[2].spaceHalf, "left");
+    assert.equal(row[3].shape, "space");
+    assert.equal(row[3].spaceHalf, "right");
+    assert.equal(row[2].keycode, row[3].keycode, "both space halves must send Space");
+    assert.equal(row[4].label, ".");
+    assert.equal(row[4].keycode, 52);
+    assert.equal(row[5].label, "Enter");
+    assert.equal(row[5].keycode, 28);
+});
+
+test("split keycodes are real Linux input-event codes", () => {
+    const codes = [];
+    for (const row of split.leftRows.concat(split.rightRows))
+        for (const key of row)
+            codes.push(key.keycode);
+    assert.ok(codes.every(code => Number.isInteger(code) && code > 0 && code < 256));
+    // 1..62 are the evdev main block; letters must live there.
+    for (const row of split.leftRows.concat(split.rightRows))
+        for (const key of row)
+            if (/^[a-z]$/.test(key.label))
+                assert.ok(key.keycode >= 16 && key.keycode <= 50, `${key.label} keycode ${key.keycode} outside the letter block`);
+});
+
+test("centre gap fraction is a clamped percentage of the total width", () => {
+    assert.equal(split.gapFraction(8), 0.08);
+    assert.equal(split.gapFraction(2), 0.02);
+    assert.equal(split.gapFraction(20), 0.2);
+});
+
+test("centre gap width follows the fraction and rounds", () => {
+    assert.equal(split.gapWidth(1000, 8), 80);
+    assert.equal(split.gapWidth(1280, 5), 64);
+    assert.equal(split.gapWidth(999, 8), 80);
+    assert.equal(split.gapWidth(0, 8), 0);
+    assert.equal(split.gapWidth(-100, 8), 0);
+});
+
+test("centre gap percent is clamped to the settings range", () => {
+    assert.equal(split.GAP_DEFAULT_PERCENT, 8);
+    assert.equal(split.GAP_MIN_PERCENT, 2);
+    assert.equal(split.GAP_MAX_PERCENT, 20);
+    assert.equal(split.clampGapPercent(50), 20);
+    assert.equal(split.clampGapPercent(0), 2);
+    assert.equal(split.clampGapPercent(-3), 2);
+    assert.equal(split.clampGapPercent("nonsense"), 8);
+    assert.equal(split.clampGapPercent(undefined), 8);
+});
+
+test("clusters plus gap exactly fill the keyboard width", () => {
+    for (const width of [720, 1000, 1280, 1400]) {
+        for (const percent of [2, 8, 20]) {
+            const gap = split.gapWidth(width, percent);
+            const cluster = split.clusterWidth(width, percent);
+            assert.ok(Math.abs(cluster * 2 + gap - width) < 1e-6, `width ${width}%${percent} does not add up`);
+        }
+    }
+    assert.equal(split.clusterWidth(1000, 8), 460);
+    assert.equal(split.clusterWidth(0, 8), 0);
+    assert.equal(split.clusterWidth(-1, 8), 0);
+});
+
+test("layout mode normalisation keeps only the two known modes", () => {
+    assert.equal(split.normalizeLayoutMode("split"), "split");
+    assert.equal(split.normalizeLayoutMode("full"), "full");
+    assert.equal(split.normalizeLayoutMode("SPLIT"), "full");
+    assert.equal(split.normalizeLayoutMode(undefined), "full");
+    assert.equal(split.normalizeLayoutMode(""), "full");
+});

@@ -1,0 +1,106 @@
+.pragma library
+
+// Gboard-style tablet split (thumb) layout.
+//
+// Two five-column thumb clusters with a configurable gap between them. The
+// middle columns are deliberately duplicated -- "g" sits in both the left
+// `asdfg` row and the right `ghjkl` row, "v" in both `zxcv` and `vbnm` -- so
+// whichever thumb is on that side can reach them without crossing the gap.
+// That duplication is the reference layout's default, not a typo; the tests
+// pin it so a future "cleanup" cannot quietly remove it.
+
+var leftRows = [
+    [
+        {keytype: "normal", label: "q", labelShift: "Q", shape: "normal", keycode: 16},
+        {keytype: "normal", label: "w", labelShift: "W", shape: "normal", keycode: 17},
+        {keytype: "normal", label: "e", labelShift: "E", shape: "normal", keycode: 18},
+        {keytype: "normal", label: "r", labelShift: "R", shape: "normal", keycode: 19},
+        {keytype: "normal", label: "t", labelShift: "T", shape: "normal", keycode: 20}
+    ],
+    [
+        {keytype: "normal", label: "a", labelShift: "A", shape: "normal", keycode: 30},
+        {keytype: "normal", label: "s", labelShift: "S", shape: "normal", keycode: 31},
+        {keytype: "normal", label: "d", labelShift: "D", shape: "normal", keycode: 32},
+        {keytype: "normal", label: "f", labelShift: "F", shape: "normal", keycode: 33},
+        {keytype: "normal", label: "g", labelShift: "G", shape: "normal", keycode: 34}
+    ],
+    [
+        {keytype: "modkey", label: "Shift", labelShift: "Shift", labelCaps: "Caps", shape: "shift", keycode: 42},
+        {keytype: "normal", label: "z", labelShift: "Z", shape: "normal", keycode: 44},
+        {keytype: "normal", label: "x", labelShift: "X", shape: "normal", keycode: 45},
+        {keytype: "normal", label: "c", labelShift: "C", shape: "normal", keycode: 46},
+        {keytype: "normal", label: "v", labelShift: "V", shape: "normal", keycode: 47}
+    ]
+];
+
+var rightRows = [
+    [
+        {keytype: "normal", label: "y", labelShift: "Y", shape: "normal", keycode: 21},
+        {keytype: "normal", label: "u", labelShift: "U", shape: "normal", keycode: 22},
+        {keytype: "normal", label: "i", labelShift: "I", shape: "normal", keycode: 23},
+        {keytype: "normal", label: "o", labelShift: "O", shape: "normal", keycode: 24},
+        {keytype: "normal", label: "p", labelShift: "P", shape: "normal", keycode: 25}
+    ],
+    [
+        {keytype: "normal", label: "g", labelShift: "G", shape: "normal", keycode: 34},
+        {keytype: "normal", label: "h", labelShift: "H", shape: "normal", keycode: 35},
+        {keytype: "normal", label: "j", labelShift: "J", shape: "normal", keycode: 36},
+        {keytype: "normal", label: "k", labelShift: "K", shape: "normal", keycode: 37},
+        {keytype: "normal", label: "l", labelShift: "L", shape: "normal", keycode: 38}
+    ],
+    [
+        {keytype: "normal", label: "v", labelShift: "V", shape: "normal", keycode: 47},
+        {keytype: "normal", label: "b", labelShift: "B", shape: "normal", keycode: 48},
+        {keytype: "normal", label: "n", labelShift: "N", shape: "normal", keycode: 49},
+        {keytype: "normal", label: "m", labelShift: "M", shape: "normal", keycode: 50},
+        {keytype: "normal", label: "Backspace", shape: "expand", keycode: 14}
+    ]
+];
+
+// One full-width row under both clusters: page switch, comma, the two
+// symmetric space halves, period, enter/search.
+var bottomRow = [
+    {keytype: "page", label: "?123", shape: "normal", page: "numbers"},
+    {keytype: "normal", label: ",", labelShift: "<", shape: "normal", keycode: 51},
+    {keytype: "normal", label: "", shape: "space", keycode: 57, spaceHalf: "left"},
+    {keytype: "normal", label: "", shape: "space", keycode: 57, spaceHalf: "right"},
+    {keytype: "normal", label: ".", labelShift: ">", shape: "normal", keycode: 52},
+    {keytype: "normal", label: "Enter", shape: "expand", keycode: 28}
+];
+
+var GAP_MIN_PERCENT = 2;
+var GAP_MAX_PERCENT = 20;
+var GAP_DEFAULT_PERCENT = 8;
+
+function clampGapPercent(percent) {
+    var value = Number(percent);
+    if (!isFinite(value))
+        return GAP_DEFAULT_PERCENT;
+    return Math.min(GAP_MAX_PERCENT, Math.max(GAP_MIN_PERCENT, value));
+}
+
+function gapFraction(percent) {
+    return clampGapPercent(percent) / 100;
+}
+
+function gapWidth(totalWidth, percent) {
+    var width = Number(totalWidth);
+    if (!isFinite(width) || width <= 0)
+        return 0;
+    return Math.round(width * gapFraction(percent));
+}
+
+function clusterWidth(totalWidth, percent) {
+    var width = Number(totalWidth);
+    if (!isFinite(width) || width <= 0)
+        return 0;
+    return Math.max(0, (width - gapWidth(width, percent)) / 2);
+}
+
+function normalizeLayoutMode(value) {
+    return value === "split" ? "split" : "full";
+}
+
+function rowsFor(cluster) {
+    return cluster === "right" ? rightRows : leftRows;
+}

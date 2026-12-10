@@ -1,6 +1,5 @@
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Wayland
 import qs.Common
 import qs.Widgets
@@ -8,7 +7,7 @@ import qs.Widgets
 PanelWindow {
     id: root
 
-    required property var ydotool
+    required property var backend
     property bool keyboardVisible: false
 
     signal keyboardClosed
@@ -17,15 +16,21 @@ PanelWindow {
     // so it asks the daemon to close this one and open the floating variant.
     signal pinRequested
 
+    // With the Wayland virtual keyboard the keys are injected into the seat,
+    // so this surface must NOT take keyboard focus -- it would swallow the
+    // very events it is generating. ydotool keeps the old on-demand focus
+    // (Escape closes the keyboard there).
+    readonly property bool usesVirtualKeyboard: !!backend && backend.usesVirtualKeyboard
+
     function show() {
-        keyboardVisible = true
+        keyboardVisible = true;
     }
 
     function hide() {
         if (!keyboardVisible)
-            return
-        keyboardVisible = false
-        keyboardClosed()
+            return;
+        keyboardVisible = false;
+        keyboardClosed();
     }
 
     visible: keyboardVisible
@@ -43,14 +48,22 @@ PanelWindow {
 
     WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: root.keyboardVisible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: (root.keyboardVisible && !root.usesVirtualKeyboard) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    mask: Region {
-        item: card
+    // Closing, being swapped for the floating window, or losing its surface:
+    // never leave a keycode held at the seat.
+    onKeyboardVisibleChanged: {
+        if (!keyboardVisible && backend)
+            backend.releaseAllKeys();
+    }
+    Component.onDestruction: {
+        if (backend)
+            backend.releaseAllKeys();
     }
 
     WindowBlur {
         targetWindow: root
+
         blurX: card.x
         blurY: card.y
         blurWidth: root.keyboardVisible ? card.width : 0
@@ -60,7 +73,7 @@ PanelWindow {
 
     FocusScope {
         anchors.fill: parent
-        focus: root.keyboardVisible
+        focus: root.keyboardVisible && !root.usesVirtualKeyboard
 
         Keys.onEscapePressed: root.hide()
 
@@ -70,8 +83,9 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.spacingL
-            ydotool: root.ydotool
+            backend: root.backend
             pinned: false
+            availableWidth: Math.max(0, root.width - Theme.spacingL * 2)
             onPinClicked: root.pinRequested()
             onHideClicked: root.hide()
         }

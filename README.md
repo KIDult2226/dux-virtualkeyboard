@@ -1,10 +1,13 @@
 # virtualKeyboard
 
-An on-screen keyboard for [Dux Shell](https://github.com/duxlabs-dev/dux-shell),
-in the shape of the one in [end-4](https://github.com/end-4)'s
-[dots-hyprland](https://github.com/end-4/dots-hyprland). It docks to the
-bottom of the screen, types into whatever has focus through `ydotool`, and
-pins out into a movable window when the docked position is in the way.
+A tablet-grade on-screen keyboard for
+[Dux Shell](https://github.com/duxlabs-dev/dux-shell), grown out of the
+[end-4](https://github.com/end-4)
+[dots-hyprland](https://github.com/end-4/dots-hyprland) keyboard: an IME
+candidate bar on top of the keys, a Gboard-style split thumb layout next to the
+classic full QWERTY, multi-touch rollover, press ripples and haptics. It docks
+to the bottom of the screen, types into whatever has focus, and pins out into a
+movable window when the docked position is in the way.
 
 ![the docked keyboard](screenshots/docked.png)
 
@@ -27,27 +30,42 @@ repo is GPL-3.0 rather than MIT.
 
 ## How it types
 
-Keys are injected as raw Linux input events through
-[ydotool](https://github.com/ReimuNotMoe/ydotool), not as Wayland text input.
-That means it types into anything the focused window would accept from a
-physical keyboard — terminals, games, password prompts, `Ctrl`/`Alt` combos
-included — rather than only into applications that implement a text-input
-protocol.
+Keys are injected as raw Linux input events, not as Wayland text input. That
+means it types into anything the focused window would accept from a physical
+keyboard — terminals, games, password prompts, `Ctrl`/`Alt` combos included —
+rather than only into applications that implement a text-input protocol.
 
-The consequence is that `ydotoold` has to be running and your user has to be
-able to reach its socket. The plugin's startup check refuses to load without
-`ydotool` on `PATH` and says so in the shell.
+Two backends exist, picked at load time from the shell's capabilities:
+
+| backend | when | what |
+| --- | --- | --- |
+| Wayland virtual keyboard | the shell advertises the `virtualkeyboard` capability | keys go through `zwp_virtual_keyboard_v1`; no extra daemon, no `ydotool` |
+| [ydotool](https://github.com/ReimuNotMoe/ydotool) | no capability, but `ydotool` is on `PATH` | `ydotool key <code>:1` / `:0` |
+
+With neither available the plugin still loads, but the startup check tells you
+which piece is missing. On the virtual-keyboard backend the docked surface
+deliberately does **not** take keyboard focus: the injected keys have to reach
+the focused application, not the overlay that generated them.
+
+When the shell also exposes the IME side of `Fcitx5Service`, a candidate bar
+appears above the keys with the preedit text, a horizontally scrollable
+candidate strip, page arrows and quick tool buttons; otherwise the card is
+just keys. Typing keystrokes that fcitx has to compose (pinyin, kana, …) is
+only possible through that backend — `ydotool` types the raw characters.
 
 Modifiers latch rather than requiring two hands: tapping `Shift` arms it for
 the next key, tapping it twice in quick succession caps-locks it, and `Ctrl`,
 `Alt` and `Menu` stay held until pressed again or until the keyboard closes.
 Number and symbol keys print their shifted character in the corner, the way a
-physical keycap does.
+physical keycap does. Every key also does multi-touch rollover — a left thumb
+can hold `Shift` or a letter while the right thumb presses another key — and a
+press ripple plus (on hardware that has one) a vibrator pulse.
 
 ## Install
 
-Requires DMS ≥ 1.5.0 and `ydotool`. The plugin itself is QML and JavaScript —
-no build step, and it references no path above its own root.
+Requires a Dux Shell build with the `virtualkeyboard` capability, or `ydotool`
+on `PATH`. The plugin itself is QML and JavaScript — no build step, and it
+references no path above its own root.
 
 **Any distro**, from the [Dux Shell plugin registry](https://github.com/duxlabs-dev/dux-plugin-registry):
 
@@ -57,9 +75,10 @@ dms plugins install virtualKeyboard
 
 Then enable it in DMS: `Mod+,` → Plugins → enable **Virtual Keyboard**.
 
-### ydotool
+### ydotool (fallback only)
 
-Install `ydotool` from your distro (`ydotool` on Arch and Fedora,
+Only needed on shells without the `virtualkeyboard` capability. Install
+`ydotool` from your distro (`ydotool` on Arch and Fedora,
 `ydotool` + `ydotoold` on Debian/Ubuntu), then start its daemon:
 
 ```bash
@@ -101,7 +120,6 @@ systemd.user.services.dms.Service.Environment = [
   "YDOTOOL_SOCKET=/run/ydotoold.socket"
 ];
 ```
-
 ## Using it
 
 The plugin has no default keybind — it exposes IPC verbs, and your compositor
@@ -111,7 +129,11 @@ decides what opens it:
 dms ipc call virtualKeyboard toggle
 dms ipc call virtualKeyboard open
 dms ipc call virtualKeyboard close
+dms ipc call virtualKeyboard layout split   # or `full`
 ```
+
+`dms ipc call virtualKeyboard layout` with no argument flips between the two
+layout modes.
 
 **niri** — `~/.config/niri/config.kdl`:
 
@@ -137,11 +159,38 @@ The two buttons on the left edge of the card are **pin** and **hide**:
 | button | effect |
 | --- | --- |
 | pin | swap between docked at the bottom and a floating window |
-| hide | close the keyboard (`Escape` does the same while docked) |
+| hide | close the keyboard (`Escape` does the same while docked with ydotool) |
 
 While floating, dragging the empty padding around the buttons moves the
 window — the compositor moves it natively, so tiling rules, snapping and
 workspaces all behave as they do for any other window.
+
+When the shell's IME service is available, the candidate bar adds:
+
+| control | effect |
+| --- | --- |
+| preedit text (left) | what fcitx is currently composing |
+| candidate strip | scroll horizontally, tap a candidate to select it |
+| `<` / `>` | previous / next candidate page |
+| pin icon | same dock/float swap as the card button |
+| keyboard / columns icon | full QWERTY ↔ split thumb layout |
+| `?123` / `#+=` / `ABC` | numeric and symbol pages, reachable from both layouts |
+| IME label | cycle input methods (via fcitx's own switch hotkey) |
+| paste icon | `clipboard.sendPaste` when the shell has the clipboard capability |
+
+All toolbar targets are at least 40 px.
+
+## Layouts
+
+| mode | rows |
+| --- | --- |
+| full | the original six-row US QWERTY from [`layout-us.js`](layout-us.js) |
+| split | left `qwert` / `asdfg` / `Shift zxcv`, right `yuiop` / `ghjkl` / `vbnm Backspace`, plus a bottom row with `?123`, comma, two symmetric space halves, period and enter |
+
+The split layout duplicates `g` and `v` on both sides of the gap — that is the
+reference tablet layout: either thumb reaches them without crossing the
+centre. The gap is a percentage of the keyboard width (8 % by default,
+adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 
 ## Settings
 
@@ -150,6 +199,10 @@ workspaces all behave as they do for any other window.
 | setting | default | effect |
 | --- | --- | --- |
 | Float by default | off | open as a floating window rather than docked |
+| Layout | Full QWERTY | full or split thumb layout |
+| Split centre gap | 8 % | width of the gap between the thumb clusters |
+| Haptic feedback | on | pulse the vibrator on key press |
+| Haptic strength | 50 % | pulse length on devices with a sysfs vibrator |
 
 ## Notes
 
@@ -157,23 +210,38 @@ workspaces all behave as they do for any other window.
   the screen rather than shrinking everything above it. Windows do not
   reflow when it opens, and a maximized window's last rows can end up behind
   it — pin it if that is in the way.
-- Only US QWERTY ships today. The layout is plain data in
-  [`layout-us.js`](layout-us.js): rows of `{keytype, label, labelShift, shape,
-  keycode}`, with keycodes from `linux/input-event-codes.h`.
-- Modifiers held by the keyboard are released when it closes, so a crash or a
+- Layouts are plain data: rows of `{keytype, label, labelShift, shape,
+  keycode}` with keycodes from `linux/input-event-codes.h` — see
+  [`layout-us.js`](layout-us.js), [`layout-split.js`](layout-split.js) and
+  [`keyboard-pages.js`](keyboard-pages.js).
+- Modifiers held by the keyboard are released when it closes, when the window
+  is swapped dock↔float, and when the surface is torn down, so a crash or a
   hasty `close` cannot leave `Ctrl` stuck down.
+- Haptics look for `/sys/class/leds/*vibrator*` (or an `aw86927`-style device)
+  with a `duration`/`level` file; they fall back to the shell's `haptics`
+  capability and otherwise do nothing at all.
+- The keyboard opens and closes itself when the IME service asks for a virtual
+  keyboard (`vkVisibilityRequested`) and marks itself active
+  (`vkSetActive(true/false)`) to match.
 
 ## Development
 
 ```bash
-nix develop
-qmltestrunner -input plugins/virtualkeyboard/tests/tst_keyshape.qml
-qmltestrunner -input plugins/virtualkeyboard/tests/tst_layout_us.qml
-nix flake check    # both suites, headless
+node --test tests/*.test.mjs   # pure-JS layout, paging, backend, haptics tests
+tests/lint-qml.sh              # qmllint against the shell's import paths
 ```
 
-`qmltestrunner` takes one `-input` file per run, and its exit code is the
-failure count rather than a flat 1.
+The QML suites still run under `qmltestrunner`:
+
+```bash
+qmltestrunner -input tests/tst_keyshape.qml
+qmltestrunner -input tests/tst_layout_us.qml
+```
+
+`tests/lint-qml.sh` defaults to the local shell checkout
+(`~/.config/aur-local/dux-shell-local/dux-work/quickshell`) and takes a
+different `quickshell/` directory as its only argument. Do not run
+`dms qs` to "test" the plugin — that spawns a second shell.
 
 ## License
 

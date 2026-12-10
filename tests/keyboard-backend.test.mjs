@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { loadQmlJs } from "./qmljs.mjs";
+
+const backend = loadQmlJs("keyboard-backend.js", [
+    "VIRTUAL_KEYBOARD",
+    "YDOTOOL",
+    "NONE",
+    "hasCapability",
+    "selectBackend",
+    "isAvailable",
+    "usesVirtualKeyboard",
+    "requiresYdotool",
+    "keyRequest",
+    "describe",
+    "SHIFT_MASK"
+]);
+
+test("the virtualkeyboard capability wins over ydotool", () => {
+    assert.equal(backend.selectBackend(["virtualkeyboard"], false), "virtualkeyboard");
+    assert.equal(backend.selectBackend(["virtualkeyboard"], true), "virtualkeyboard");
+    assert.equal(backend.selectBackend(["virtualkeyboard", "clipboard"], true), "virtualkeyboard");
+});
+
+test("ydotool is the fallback when the capability is absent", () => {
+    assert.equal(backend.selectBackend(["clipboard"], true), "ydotool");
+    assert.equal(backend.selectBackend([], true), "ydotool");
+    assert.equal(backend.selectBackend(null, true), "ydotool");
+    assert.equal(backend.selectBackend(undefined, true), "ydotool");
+});
+
+test("no capability and no ydotool means no backend", () => {
+    assert.equal(backend.selectBackend([], false), "none");
+    assert.equal(backend.selectBackend(null, false), "none");
+    assert.equal(backend.selectBackend(undefined, undefined), "none");
+    assert.equal(backend.selectBackend(["clipboard"], false), "none");
+});
+
+test("only real capability arrays are trusted", () => {
+    assert.equal(backend.hasCapability(["virtualkeyboard"], "virtualkeyboard"), true);
+    assert.equal(backend.hasCapability([], "virtualkeyboard"), false);
+    assert.equal(backend.hasCapability(null, "virtualkeyboard"), false);
+    assert.equal(backend.hasCapability("virtualkeyboard", "virtualkeyboard"), false);
+    assert.equal(backend.selectBackend("virtualkeyboard", true), "ydotool");
+});
+
+test("backend predicates follow the selection", () => {
+    assert.equal(backend.isAvailable("virtualkeyboard"), true);
+    assert.equal(backend.isAvailable("ydotool"), true);
+    assert.equal(backend.isAvailable("none"), false);
+    assert.equal(backend.usesVirtualKeyboard("virtualkeyboard"), true);
+    assert.equal(backend.usesVirtualKeyboard("ydotool"), false);
+    assert.equal(backend.requiresYdotool("ydotool"), true);
+    assert.equal(backend.requiresYdotool("virtualkeyboard"), false);
+});
+
+test("key requests are shaped exactly as the IPC expects", () => {
+    assert.deepEqual(backend.keyRequest(30, "press"), { keycode: 30, action: "press" });
+    assert.deepEqual(backend.keyRequest(30, "release"), { keycode: 30, action: "release" });
+    assert.deepEqual(backend.keyRequest(30, undefined), { keycode: 30, action: "tap" });
+    // Modifiers are only sent when this key actually needs one.
+    assert.deepEqual(backend.keyRequest(30, "press", 0), { keycode: 30, action: "press" });
+    assert.deepEqual(backend.keyRequest(30, "press", backend.SHIFT_MASK), { keycode: 30, action: "press", modifiers: 1 });
+    assert.equal(backend.SHIFT_MASK, 1);
+});
+
+test("backend names are human readable", () => {
+    assert.equal(backend.describe("virtualkeyboard"), "Wayland virtual keyboard");
+    assert.equal(backend.describe("ydotool"), "ydotool");
+    assert.equal(backend.describe("none"), "none");
+    assert.equal(backend.VIRTUAL_KEYBOARD, "virtualkeyboard");
+    assert.equal(backend.YDOTOOL, "ydotool");
+    assert.equal(backend.NONE, "none");
+});

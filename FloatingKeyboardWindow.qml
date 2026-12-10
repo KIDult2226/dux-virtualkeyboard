@@ -1,11 +1,10 @@
 import QtQuick
 import Quickshell
-import qs.Common
 
 FloatingWindow {
     id: root
 
-    required property var ydotool
+    required property var backend
     property bool keyboardVisible: false
 
     signal keyboardClosed
@@ -18,16 +17,16 @@ FloatingWindow {
     // destroy a binding here and leave every later show()/hide() with no
     // effect on screen -- a floating keyboard that can't be dismissed again.
     function show() {
-        keyboardVisible = true
-        root.visible = true
+        keyboardVisible = true;
+        root.visible = true;
     }
 
     function hide() {
         if (!keyboardVisible)
-            return
-        keyboardVisible = false
-        root.visible = false
-        keyboardClosed()
+            return;
+        keyboardVisible = false;
+        root.visible = false;
+        keyboardClosed();
     }
 
     title: "Virtual Keyboard"
@@ -38,6 +37,10 @@ FloatingWindow {
     minimumSize: Qt.size(card.width, card.height)
     maximumSize: Qt.size(card.width, card.height)
 
+    // Split and numeric layouts stretch to most of the screen; the full
+    // QWERTY table ignores this and keeps its natural width.
+    readonly property real availableWidth: root.screen ? Math.min(root.screen.width * 0.9, 1400) : 0
+
     onClosed: hide()
 
     Keys.onEscapePressed: root.hide()
@@ -46,9 +49,10 @@ FloatingWindow {
         id: card
 
         anchors.centerIn: parent
-        ydotool: root.ydotool
+        backend: root.backend
         pinned: true
         targetWindow: root
+        availableWidth: root.availableWidth
         onPinClicked: root.unpinRequested()
         onHideClicked: root.hide()
     }

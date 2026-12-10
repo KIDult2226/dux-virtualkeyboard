@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import qs.Common
 import qs.Widgets
@@ -24,8 +26,8 @@ PluginComponent {
 
     horizontalBarPill: Component {
         StyledRect {
-            width: parent.widgetThickness
-            height: parent.widgetThickness
+            width: root.widgetThickness
+            height: root.widgetThickness
             radius: Theme.cornerRadius
             color: root.keyboardOpen ? Theme.primaryContainer : Theme.surfaceContainerHigh
 
@@ -40,8 +42,8 @@ PluginComponent {
 
     verticalBarPill: Component {
         StyledRect {
-            width: parent.widgetThickness
-            height: parent.widgetThickness
+            width: root.widgetThickness
+            height: root.widgetThickness
             radius: Theme.cornerRadius
             color: root.keyboardOpen ? Theme.primaryContainer : Theme.surfaceContainerHigh
 

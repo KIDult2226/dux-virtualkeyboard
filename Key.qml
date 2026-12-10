@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import qs.Common
 import qs.Widgets
 import qs.DCommon.Widgets
@@ -8,27 +9,38 @@ StyledRect {
     id: root
 
     required property var keyData
-    property var ydotool: null
+    // KeyboardBackend: routes keys to the Wayland virtual keyboard or to the
+    // ydotool fallback, and owns the shift/modifier latch shared by all keys.
+    property var backend: null
+    // Split layouts and the numeric pages let every key share the row width.
+    property bool stretch: false
 
     readonly property string keytype: keyData.keytype
     readonly property string shape: keyData.shape
     readonly property int keycode: keyData.keycode || 0
     readonly property bool isEmpty: shape === "empty"
-    readonly property bool isShiftKey: !!ydotool && ydotool.shiftKeycodes.indexOf(keycode) !== -1
+    readonly property bool isPageKey: keytype === "page"
+    readonly property bool isShiftKey: !!backend && backend.shiftKeycodes.indexOf(keycode) !== -1
     readonly property bool isBackspace: keyData.label === "Backspace"
     readonly property bool isEnter: keyData.label === "Enter"
-    readonly property bool latched: (isShiftKey && ydotool.shiftMode > 0) || (keytype === "modkey" && !isShiftKey && modToggled)
+    readonly property bool latched: (isShiftKey && backend.shiftMode > 0) || (keytype === "modkey" && !isShiftKey && modToggled)
 
     // Sticky modkeys (Ctrl/Alt) latch on the first tap and release on the
     // second, same as upstream's OskKey "modkey" branch.
     property bool modToggled: false
     property bool isPressed: false
+    property int touchCount: 0
 
     readonly property real baseWidth: 45
     readonly property real baseHeight: 45
 
-    width: baseWidth * KeyShape.widthMultiplier(shape)
-    height: baseHeight * KeyShape.heightMultiplier(shape)
+    implicitWidth: baseWidth * KeyShape.widthMultiplier(shape)
+    implicitHeight: baseHeight * KeyShape.heightMultiplier(shape)
+    readonly property real weight: shape === "space" ? 2.2 : 1
+
+    Layout.fillWidth: stretch || shape === "space" || shape === "expand"
+    Layout.preferredWidth: implicitWidth * weight
+
     visible: !isEmpty
     enabled: !isEmpty
     radius: Theme.cornerRadius
@@ -37,6 +49,15 @@ StyledRect {
     // so the keyboard reads as part of the theme instead of a flat grid of
     // grey blocks pasted over the blurred card.
     color: isPressed ? Theme.primaryPressed : latched ? Theme.primarySelected : Theme.withAlpha(Theme.primary, 0.08)
+
+    // Material press ripple, held for as long as the key is down so a slow
+    // press and a fast tap look different.
+    DRipple {
+        id: ripple
+
+        rippleColor: Theme.primary
+        cornerRadius: root.radius
+    }
 
     DIcon {
         anchors.centerIn: parent
@@ -55,7 +76,7 @@ StyledRect {
     StyledText {
         anchors.centerIn: parent
         visible: !root.isBackspace && !root.isEnter
-        text: KeyShape.labelFor(root.keyData, root.ydotool ? root.ydotool.shiftMode : 0)
+        text: KeyShape.labelFor(root.keyData, root.backend ? root.backend.shiftMode : 0)
         font.pixelSize: root.shape === "fn" ? Theme.fontSizeSmall : Theme.fontSizeMedium
         color: root.latched ? Theme.primary : Theme.surfaceText
     }
@@ -69,65 +90,147 @@ StyledRect {
         anchors.right: parent.right
         anchors.margins: 3
         visible: root.showsSecondaryLabel
-        text: !root.ydotool ? "" : (root.ydotool.shiftMode === 0 ? (root.keyData.labelShift || "") : root.keyData.label)
+        text: !root.backend ? "" : (root.backend.shiftMode === 0 ? (root.keyData.labelShift || "") : root.keyData.label)
         font.pixelSize: Theme.fontSizeSmall - 2
         color: root.latched ? Theme.primary : Theme.surfaceVariantText
     }
 
     Timer {
         id: capsLockTimer
+
         interval: 300
         property bool hasStarted: false
         property bool canCaps: false
+
         onTriggered: canCaps = false
+
         function startWaiting() {
-            hasStarted = true
-            canCaps = true
-            restart()
+            hasStarted = true;
+            canCaps = true;
+            restart();
         }
     }
 
     Connections {
-        target: root.ydotool
+        target: root.backend
+
         function onShiftModeChanged() {
-            if (root.ydotool.shiftMode === 0)
-                capsLockTimer.hasStarted = false
+            if (root.backend && root.backend.shiftMode === 0)
+                capsLockTimer.hasStarted = false;
         }
     }
 
+    function beginPress(x, y) {
+        if (root.isEmpty || root.isPressed || !root.backend)
+            return;
+        root.isPressed = true;
+        ripple.trigger(x, y, true);
+        root.backend.haptic();
+        if (root.isPageKey)
+            return;
+        root.backend.press(root.keycode);
+        if (root.isShiftKey && root.backend.shiftMode === 0)
+            root.backend.shiftMode = 1;
+    }
+
+    function endPress() {
+        if (!root.isPressed)
+            return;
+        root.isPressed = false;
+        ripple.release();
+        if (!root.backend)
+            return;
+        if (root.isPageKey) {
+            if (root.keyData.page)
+                root.backend.page = root.keyData.page;
+            return;
+        }
+        if (root.keytype === "normal") {
+            root.backend.release(root.keycode);
+            if (root.backend.shiftMode === 1)
+                root.backend.releaseShiftKeys();
+        } else if (root.isShiftKey) {
+            if (root.backend.shiftMode === 1) {
+                if (!capsLockTimer.hasStarted)
+                    capsLockTimer.startWaiting();
+                else if (capsLockTimer.canCaps)
+                    root.backend.shiftMode = 2;
+                else
+                    root.backend.releaseShiftKeys();
+            } else if (root.backend.shiftMode === 2) {
+                root.backend.releaseShiftKeys();
+            }
+        } else if (root.keytype === "modkey") {
+            root.modToggled = !root.modToggled;
+            if (root.modToggled)
+                root.backend.retainHeld(root.keycode);
+            else
+                root.backend.releaseHeld(root.keycode);
+        }
+    }
+
+    // Press interrupted (window hidden, gesture stolen): never leave a
+    // keycode held down.
+    function cancelPress() {
+        if (!root.isPressed)
+            return;
+        root.isPressed = false;
+        ripple.stop();
+        if (!root.backend || root.isPageKey)
+            return;
+        root.backend.release(root.keycode);
+        if (root.backend.shiftMode === 1)
+            root.backend.releaseShiftKeys();
+    }
+
+    // Multi-touch rollover: each Key owns its own touch area, so a left thumb
+    // holding Shift (or a letter) and a right thumb pressing another key are
+    // two independent press/release pairs. Without this a single MouseArea
+    // would serialize them and drop the second finger.
+    function trackTouches(touchPoints) {
+        var down = 0;
+        var first = null;
+        for (let i = 0; i < touchPoints.length; ++i) {
+            const point = touchPoints[i];
+            if (!point.pressed)
+                continue;
+            down++;
+            if (!first)
+                first = point;
+        }
+        if (down > 0 && root.touchCount === 0 && first)
+            root.beginPress(first.x, first.y);
+        root.touchCount = down;
+        if (down === 0)
+            root.endPress();
+    }
+
+    function cancelTouches() {
+        root.touchCount = 0;
+        root.cancelPress();
+    }
+
+    MultiPointTouchArea {
+        anchors.fill: parent
+        enabled: !root.isEmpty
+        mouseEnabled: false
+        minimumTouchPoints: 1
+        maximumTouchPoints: 10
+
+        onPressed: touchPoints => root.trackTouches(touchPoints)
+        onUpdated: touchPoints => root.trackTouches(touchPoints)
+        onReleased: touchPoints => root.trackTouches(touchPoints)
+        onCanceled: root.cancelTouches()
+    }
+
+    // Mouse-only fallback: mouseEnabled is false above, so touches never get
+    // synthesized into clicks here and the two paths cannot double-fire.
     MouseArea {
         anchors.fill: parent
         enabled: !root.isEmpty
-        onPressed: {
-            root.isPressed = true
-            root.ydotool.press(root.keycode)
-            if (root.isShiftKey && root.ydotool.shiftMode === 0)
-                root.ydotool.shiftMode = 1
-        }
-        onReleased: {
-            root.isPressed = false
-            if (root.keytype === "normal") {
-                root.ydotool.release(root.keycode)
-                if (root.ydotool.shiftMode === 1)
-                    root.ydotool.releaseShiftKeys()
-            } else if (root.isShiftKey) {
-                if (root.ydotool.shiftMode === 1) {
-                    if (!capsLockTimer.hasStarted)
-                        capsLockTimer.startWaiting()
-                    else if (capsLockTimer.canCaps)
-                        root.ydotool.shiftMode = 2
-                    else
-                        root.ydotool.releaseShiftKeys()
-                } else if (root.ydotool.shiftMode === 2) {
-                    root.ydotool.releaseShiftKeys()
-                }
-            } else if (root.keytype === "modkey") {
-                root.modToggled = !root.modToggled
-                if (root.modToggled)
-                    root.ydotool.retainHeld(root.keycode)
-                else
-                    root.ydotool.releaseHeld(root.keycode)
-            }
-        }
+        acceptedButtons: Qt.LeftButton
+        onPressed: mouse => root.beginPress(mouse.x, mouse.y)
+        onReleased: root.endPress()
+        onCanceled: root.cancelPress()
     }
 }
