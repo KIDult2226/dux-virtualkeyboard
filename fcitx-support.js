@@ -73,12 +73,14 @@ function candidateCursor(service) {
     return isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
+// The shell exposes candidatesHasPrev/candidatesHasNext; older builds used
+// hasPrevPage/hasNextPage, so accept both.
 function hasPrevPage(service) {
-    return safeGet(service, "hasPrevPage") === true;
+    return safeGet(service, "candidatesHasPrev") === true || safeGet(service, "hasPrevPage") === true;
 }
 
 function hasNextPage(service) {
-    return safeGet(service, "hasNextPage") === true;
+    return safeGet(service, "candidatesHasNext") === true || safeGet(service, "hasNextPage") === true;
 }
 
 // IME name for the quick-switch button, falling back to the tray label so the

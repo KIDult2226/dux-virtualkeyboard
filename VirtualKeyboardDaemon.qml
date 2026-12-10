@@ -13,6 +13,7 @@ PluginComponent {
 
     readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", false) : false
     property bool pinned: pinnedOnStartup
+    property bool openRequested: false
 
     // Typed views onto the LazyLoader payloads: `item` is a plain QObject, so
     // these casts are what let show()/hide()/keyboardVisible type-check.
@@ -46,10 +47,13 @@ PluginComponent {
         if (!signal || typeof signal.connect !== "function")
             return;
         root.imeConnection = signal.connect(function (visible) {
-            if (visible)
-                root.openKeyboard();
-            else
-                root.closeKeyboard();
+            if (!root || !visible)
+                return;
+            // A false report arrives as soon as vkSetActive(true) reaches
+            // fcitx5 with no preedit yet; treating it as "close" would tear
+            // the keyboard down immediately after opening it. The keyboard's
+            // own hide button is the only close path.
+            root.openKeyboard();
         });
     }
 
@@ -72,6 +76,7 @@ PluginComponent {
         id: dockedLoader
 
         active: false
+        onItemChanged: if (root.openRequested && root.dockedWindow) root.dockedWindow.show()
 
         KeyboardWindow {
             backend: keyboardBackend
@@ -92,6 +97,7 @@ PluginComponent {
         id: floatingLoader
 
         active: false
+        onItemChanged: if (root.openRequested && root.floatingWindow) root.floatingWindow.show()
 
         FloatingKeyboardWindow {
             backend: keyboardBackend
@@ -136,6 +142,7 @@ PluginComponent {
     }
 
     function openKeyboard() {
+        root.openRequested = true;
         if (root.pinned) {
             floatingLoader.active = true;
             if (root.floatingWindow)
@@ -150,6 +157,7 @@ PluginComponent {
     }
 
     function closeKeyboard() {
+        root.openRequested = false;
         if (root.dockedWindow)
             root.dockedWindow.hide();
         if (root.floatingWindow)
@@ -200,6 +208,42 @@ PluginComponent {
             else
                 keyboardBackend.toggleLayoutMode();
             return keyboardBackend.layoutMode.toUpperCase();
+        }
+
+        function key(code: int): string {
+            keyboardBackend.tap(code);
+            return "TAPPED";
+        }
+
+        function select(index: int): string {
+            FcitxSupport.selectCandidate(Fcitx5Service, index);
+            return "SELECTED";
+        }
+
+        function state(): string {
+            const fw = root.floatingWindow;
+            const dw = root.dockedWindow;
+            return JSON.stringify({
+                pinned: root.pinned,
+                openRequested: root.openRequested,
+                keyboardOpen: root.keyboardOpen,
+                dockedActive: dockedLoader.active,
+                dockedItem: !!dockedLoader.item,
+                dockedExists: !!dw,
+                dockedVisible: dw ? dw.visible : null,
+                dockedScreen: dw && dw.screen ? dw.screen.name : null,
+                dockedW: dw ? dw.width : null,
+                dockedH: dw ? dw.height : null,
+                floatingActive: floatingLoader.active,
+                floatingItem: !!floatingLoader.item,
+                floatingExists: !!fw,
+                floatingVisible: fw ? fw.visible : null,
+                floatingScreen: fw && fw.screen ? fw.screen.name : null,
+                floatingW: fw ? fw.width : null,
+                floatingH: fw ? fw.height : null,
+                floatingImplicitW: fw ? fw.implicitWidth : null,
+                floatingImplicitH: fw ? fw.implicitHeight : null
+            });
         }
     }
 }
