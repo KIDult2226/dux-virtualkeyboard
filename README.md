@@ -177,4 +177,4 @@ failure count rather than a flat 1.
 
 ## License
 
-GPL-3.0-only — see [`../../LICENSE`](../../LICENSE).
+GPL-3.0-only — see [`LICENSE`](LICENSE).
