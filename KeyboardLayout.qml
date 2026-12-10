@@ -20,6 +20,7 @@ ColumnLayout {
     readonly property string page: backend ? backend.page : "letters"
     readonly property string layoutMode: backend ? backend.layoutMode : "full"
     readonly property int gapPercent: backend ? backend.gapPercent : LayoutSplit.GAP_DEFAULT_PERCENT
+    readonly property int splitOffsetPercent: backend ? backend.splitOffsetPercent : LayoutSplit.OFFSET_DEFAULT_PERCENT
     readonly property bool splitLetters: page === "letters" && layoutMode === "split"
     readonly property bool pageMode: page !== "letters"
 
@@ -33,8 +34,10 @@ ColumnLayout {
         return implicitWidth;
     }
 
-    readonly property real splitGap: LayoutSplit.gapWidth(root.targetWidth, root.gapPercent)
-    readonly property real clusterWidth: LayoutSplit.clusterWidth(root.targetWidth, root.gapPercent)
+    readonly property var splitGeometry: LayoutSplit.geometry(root.targetWidth, root.gapPercent, root.splitOffsetPercent)
+    readonly property real splitGap: root.splitGeometry.gap
+    readonly property real leftClusterWidth: root.splitGeometry.left
+    readonly property real rightClusterWidth: root.splitGeometry.right
 
     spacing: root.keySpacing
 
@@ -78,24 +81,75 @@ ColumnLayout {
                 id: leftCluster
 
                 Layout.fillWidth: true
-                Layout.preferredWidth: root.clusterWidth
+                Layout.preferredWidth: root.leftClusterWidth
                 rows: LayoutSplit.leftRows
                 backend: root.backend
                 keySpacing: root.keySpacing
             }
 
+            // Draggable centre gap: horizontal drag moves the gap (left/right
+            // cluster widths), vertical drag changes its width. Both persist
+            // through KeyboardBackend's plugin data.
             Item {
+                id: gapHandle
+
                 Layout.fillWidth: false
                 Layout.preferredWidth: root.splitGap
+                Layout.fillHeight: true
                 Layout.alignment: Qt.AlignVCenter
                 implicitHeight: 1
+
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 4
+                    height: parent.height * 0.7
+                    radius: 2
+                    color: Theme.withAlpha(Theme.primary, gapMouse.pressed ? 0.7 : 0.25)
+                }
+
+                MouseArea {
+                    id: gapMouse
+
+                    width: Math.max(parent.width, 28)
+                    height: parent.height
+                    anchors.centerIn: parent
+                    cursorShape: Qt.SizeHorCursor
+                    acceptedButtons: Qt.LeftButton
+                    preventStealing: true
+
+                    property real startX: 0
+                    property real startY: 0
+                    property int startGap: 0
+                    property int startOffset: 0
+
+                    onPressed: mouse => {
+                        startX = mouse.x;
+                        startY = mouse.y;
+                        startGap = root.backend ? root.backend.gapPercent : root.gapPercent;
+                        startOffset = root.backend ? root.backend.splitOffsetPercent : root.splitOffsetPercent;
+                    }
+                    onPositionChanged: mouse => {
+                        if (!root.backend)
+                            return;
+                        const dx = mouse.x - startX;
+                        const dy = mouse.y - startY;
+                        if (Math.abs(dx) + Math.abs(dy) < 6)
+                            return;
+                        if (Math.abs(dx) >= Math.abs(dy)) {
+                            const width = Math.max(1, root.targetWidth);
+                            root.backend.splitOffsetPercent = LayoutSplit.clampOffsetPercent(startOffset + dx / width * 100);
+                        } else {
+                            root.backend.gapPercent = LayoutSplit.clampGapPercent(startGap + dy * 0.15);
+                        }
+                    }
+                }
             }
 
             SplitCluster {
                 id: rightCluster
 
                 Layout.fillWidth: true
-                Layout.preferredWidth: root.clusterWidth
+                Layout.preferredWidth: root.rightClusterWidth
                 rows: LayoutSplit.rightRows
                 backend: root.backend
                 keySpacing: root.keySpacing

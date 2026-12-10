@@ -1,24 +1,40 @@
 .pragma library
 
-// Numeric and symbol pages, shared by both layout modes.
+// Numeric, symbol, CJK punctuation, math and emoji pages, shared by both
+// layout modes.
 //
 // The letters page is the only one that differs between full and split (see
 // layout-us.js / layout-split.js). Once you leave it, both modes render these
 // rows at full width -- a split thumb board with a numeric keypad is still a
-// keypad -- so the numeric page is reachable and escapable from either mode.
+// keypad -- so every page is reachable and escapable from either mode.
+//
+// Two kinds of keys live here:
+//   - {keytype: "normal"} sends a Linux keycode. `shift: true` presses Shift
+//     around the keycode, for glyphs a US layout only produces with Shift
+//     (！（）《》...), so an IME still sees a normal punctuation keystroke.
+//   - {keytype: "text"} cannot be produced by the keymap at all (emoji, math
+//     symbols). The backend commits it through the clipboard and a paste
+//     keystroke, which is the only unicode path an OSK has without an IME
+//     commit API.
 
-var PAGES = ["letters", "numbers", "symbols"];
+var PAGES = ["letters", "numbers", "symbols", "cjk", "math", "emoji"];
 
 var PAGE_LABELS = {
     letters: "ABC",
     numbers: "?123",
-    symbols: "#+="
+    symbols: "#+=",
+    cjk: "，。",
+    math: "∑",
+    emoji: "😊"
 };
 
 var NEXT_PAGE = {
     letters: "numbers",
     numbers: "symbols",
-    symbols: "letters"
+    symbols: "cjk",
+    cjk: "math",
+    math: "emoji",
+    emoji: "letters"
 };
 
 function isPage(page) {
@@ -65,6 +81,23 @@ function shiftedKey(label, shiftLabel, keycode) {
     });
 }
 
+// A key that needs Shift held around its keycode without engaging the
+// keyboard's sticky shift state.
+function forcedShiftKey(label, keycode) {
+    return key(label, keycode, {
+        shift: true
+    });
+}
+
+function textKey(label, text) {
+    return {
+        keytype: "text",
+        label: label,
+        text: text || label,
+        shape: "normal"
+    };
+}
+
 function pageKey(target) {
     return {
         keytype: "page",
@@ -83,11 +116,13 @@ function spaceKey() {
     };
 }
 
+// One shared bottom row for every non-letters page: back to letters, one step
+// to the next page (the cycle also reaches the remaining pages), then the
+// punctuation/space/backspace/enter a thumb board needs.
 function bottomRow(page) {
-    var other = page === "symbols" ? "numbers" : "symbols";
     return [
         pageKey("letters"),
-        pageKey(other),
+        pageKey(nextPage(page)),
         shiftedKey(",", "<", 51),
         spaceKey(),
         shiftedKey(".", ">", 52),
@@ -152,6 +187,76 @@ var symbolRows = [
     bottomRow("symbols")
 ];
 
+// Chinese punctuation: fcitx's punctuation conversion turns these US-layout
+// keystrokes into the fullwidth forms while an IME is active, exactly like a
+// physical keyboard would.
+var cjkRows = [
+    [
+        key("，", 51),
+        key("。", 52),
+        key("？", 53),
+        forcedShiftKey("！", 2),
+        key("、", 43),
+        key("；", 39),
+        forcedShiftKey("：", 39),
+        forcedShiftKey("“", 40),
+        key("‘", 40)
+    ],
+    [
+        forcedShiftKey("”", 40),
+        key("’", 40),
+        forcedShiftKey("（", 10),
+        forcedShiftKey("）", 11),
+        forcedShiftKey("《", 51),
+        forcedShiftKey("》", 52),
+        textKey("—", "—"),
+        textKey("·", "·")
+    ],
+    bottomRow("cjk")
+];
+
+// Math: the first row is reachable from the US keymap, the second is unicode
+// and goes through the text path.
+var mathRows = [
+    [
+        forcedShiftKey("+", 13),
+        key("-", 12),
+        forcedShiftKey("=", 13),
+        key("/", 53),
+        forcedShiftKey("(", 9),
+        forcedShiftKey(")", 10),
+        forcedShiftKey("%", 5),
+        forcedShiftKey("^", 6),
+        textKey("×", "×"),
+        textKey("÷", "÷")
+    ],
+    [
+        textKey("±", "±"),
+        textKey("≠", "≠"),
+        textKey("≤", "≤"),
+        textKey("≥", "≥"),
+        textKey("∞", "∞"),
+        textKey("√", "√"),
+        textKey("π", "π"),
+        textKey("∑", "∑"),
+        textKey("∫", "∫"),
+        textKey("≈", "≈"),
+        textKey("°", "°"),
+        textKey("µ", "µ")
+    ],
+    bottomRow("math")
+];
+
+var emojiRows = [
+    ["😀", "😂", "😊", "😍", "🥰", "😎", "🤔", "😭"],
+    ["👍", "👎", "👏", "🙏", "💪", "✌️", "👌", "🤝"],
+    ["❤️", "🔥", "🎉", "✅", "❌", "⭐", "✨", "🎵"]
+].map(function (row) {
+    return row.map(function (glyph) {
+        return textKey(glyph, glyph);
+    });
+}).concat([bottomRow("emoji")]);
+
 // [] for the letters page: that one is owned by the layout mode.
 function rowsFor(page) {
     var normalized = normalizePage(page);
@@ -159,11 +264,17 @@ function rowsFor(page) {
         return numericRows;
     if (normalized === "symbols")
         return symbolRows;
+    if (normalized === "cjk")
+        return cjkRows;
+    if (normalized === "math")
+        return mathRows;
+    if (normalized === "emoji")
+        return emojiRows;
     return [];
 }
 
 // Same rows for both modes; the `mode` argument exists so callers never
-// accidentally special-case numeric pages, and the test can assert the page
+// accidentally special-case non-letter pages, and the test can assert a page
 // is actually reachable from full and split alike.
 function pageRows(page, mode) {
     var normalized = normalizePage(page);

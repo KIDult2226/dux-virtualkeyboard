@@ -28,6 +28,31 @@ you run DMS.
 Porting their tables makes this plugin a derivative work, which is why this
 repo is GPL-3.0 rather than MIT.
 
+## Pages, clipboard, split adjustment and IME inset
+
+Beyond letters, the keyboard cycles through five pages: `?123` numbers,
+`#+=` ASCII symbols, `，。` CJK punctuation, `∑` math and `😊` emoji. CJK
+punctuation is sent as normal keystrokes (with Shift held where a US layout
+needs it), so fcitx still applies its fullwidth punctuation conversion.
+Emoji and unicode-only math symbols cannot be expressed as keycodes; those
+keys put the glyph on the clipboard and send the paste chord.
+
+The clipboard button opens a history strip backed by DMS's clipboard service
+(`clipboard.getHistory` / `copyEntry` / `deleteEntry`): tap an entry to paste
+it, delete entries, refresh. A handwriting strip collects strokes and exposes
+a `recognizer(payload, callback)` hook; when no recognizer is installed it says
+so explicitly instead of inventing text.
+
+In split mode the gap between the thumb clusters is draggable: horizontal drag
+moves the gap (widening one side, narrowing the other), vertical drag changes
+its width. The key-height slider scales the whole board. Both settings persist
+in the plugin's data and are also editable in the plugin settings page.
+
+The docked keyboard reserves the bottom of the screen through its layer
+surface's `exclusiveZone`, so niri shrinks the tiled area instead of letting
+the keyboard cover the focused input line. The floating variant keeps
+`exclusiveZone` at 0 and stays an overlay.
+
 ## How it types
 
 Keys are injected as raw Linux input events, not as Wayland text input. That

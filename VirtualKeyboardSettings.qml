@@ -48,6 +48,26 @@ PluginSettings {
         unit: "%"
     }
 
+    SliderSetting {
+        settingKey: "splitOffsetPercent"
+        label: "Split centre position"
+        description: "Move the gap between the thumb clusters left or right: -15% gives the left thumb more keys, +15% gives the right thumb more. The two halves still add up to the full keyboard width."
+        defaultValue: 0
+        minimum: -15
+        maximum: 15
+        unit: "%"
+    }
+
+    SliderSetting {
+        settingKey: "keyHeightPercent"
+        label: "Key height"
+        description: "Height of every key as a percentage of the 45px default. Applies to full and split layouts alike and makes the whole board shorter or taller."
+        defaultValue: 100
+        minimum: 70
+        maximum: 150
+        unit: "%"
+    }
+
     ToggleSetting {
         settingKey: "haptics"
         label: "Haptic feedback"

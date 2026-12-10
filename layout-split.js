@@ -72,6 +72,12 @@ var GAP_MIN_PERCENT = 2;
 var GAP_MAX_PERCENT = 20;
 var GAP_DEFAULT_PERCENT = 8;
 
+// The gap can move off-centre (left cluster grows, right shrinks) without ever
+// taking more than 60% of the board from one thumb.
+var OFFSET_MIN_PERCENT = -15;
+var OFFSET_MAX_PERCENT = 15;
+var OFFSET_DEFAULT_PERCENT = 0;
+
 function clampGapPercent(percent) {
     var value = Number(percent);
     if (!isFinite(value))
@@ -90,11 +96,32 @@ function gapWidth(totalWidth, percent) {
     return Math.round(width * gapFraction(percent));
 }
 
-function clusterWidth(totalWidth, percent) {
+function clampOffsetPercent(percent) {
+    var value = Number(percent);
+    if (!isFinite(value))
+        return OFFSET_DEFAULT_PERCENT;
+    return Math.min(OFFSET_MAX_PERCENT, Math.max(OFFSET_MIN_PERCENT, value));
+}
+
+// Left/right cluster widths and gap width for a board of `totalWidth`.
+// The two clusters always add up to totalWidth - gap, so a translated gap
+// cannot open a hole or overlap at the edges.
+function geometry(totalWidth, gapPercent, offsetPercent) {
     var width = Number(totalWidth);
     if (!isFinite(width) || width <= 0)
-        return 0;
-    return Math.max(0, (width - gapWidth(width, percent)) / 2);
+        return {gap: 0, left: 0, right: 0};
+    var gap = gapWidth(width, gapPercent);
+    var half = (width - gap) / 2;
+    var shift = width * clampOffsetPercent(offsetPercent) / 100;
+    return {
+        gap: gap,
+        left: Math.max(0, Math.round(half + shift)),
+        right: Math.max(0, Math.round(half - shift))
+    };
+}
+
+function clusterWidth(totalWidth, percent) {
+    return geometry(totalWidth, percent, OFFSET_DEFAULT_PERCENT).left;
 }
 
 function normalizeLayoutMode(value) {

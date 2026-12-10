@@ -12,6 +12,10 @@ const backend = loadQmlJs("keyboard-backend.js", [
     "usesVirtualKeyboard",
     "requiresYdotool",
     "keyRequest",
+    "clampKeyHeightPercent",
+    "KEY_HEIGHT_DEFAULT_PERCENT",
+    "KEY_HEIGHT_MIN_PERCENT",
+    "KEY_HEIGHT_MAX_PERCENT",
     "describe",
     "SHIFT_MASK"
 ]);
@@ -71,4 +75,15 @@ test("backend names are human readable", () => {
     assert.equal(backend.VIRTUAL_KEYBOARD, "virtualkeyboard");
     assert.equal(backend.YDOTOOL, "ydotool");
     assert.equal(backend.NONE, "none");
+});
+
+test("key height percent is clamped so a stray drag cannot hide the board", () => {
+    assert.equal(backend.KEY_HEIGHT_DEFAULT_PERCENT, 100);
+    assert.equal(backend.KEY_HEIGHT_MIN_PERCENT, 70);
+    assert.equal(backend.KEY_HEIGHT_MAX_PERCENT, 150);
+    assert.equal(backend.clampKeyHeightPercent(400), 150);
+    assert.equal(backend.clampKeyHeightPercent(10), 70);
+    assert.equal(backend.clampKeyHeightPercent("nonsense"), 100);
+    assert.equal(backend.clampKeyHeightPercent(undefined), 100);
+    assert.equal(backend.clampKeyHeightPercent(120), 120);
 });

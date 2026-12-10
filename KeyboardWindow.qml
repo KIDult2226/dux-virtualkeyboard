@@ -42,7 +42,11 @@ PanelWindow {
         right: true
     }
 
-    exclusiveZone: 0
+    // Docked keyboard reserves the bottom strip in the compositor's layout:
+    // niri shrinks the tiled area so the focused input line is not covered.
+    // The floating variant keeps exclusiveZone 0 -- it is an overlay a user
+    // placed, not a reserved screen edge.
+    exclusiveZone: root.keyboardVisible ? root.implicitHeight : 0
     implicitWidth: card.width
     implicitHeight: card.height + Theme.spacingL * 2
 

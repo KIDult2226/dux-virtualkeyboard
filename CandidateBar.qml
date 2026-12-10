@@ -239,11 +239,24 @@ StyledRect {
 
         DActionButton {
             buttonSize: 40
+            iconName: "draw"
+            iconColor: root.backend && root.backend.handwritingOpen ? Theme.primary : Theme.surfaceText
+            tooltipText: "Handwriting"
+            onClicked: if (root.backend) root.backend.handwritingOpen = !root.backend.handwritingOpen
+        }
+
+        DActionButton {
+            buttonSize: 40
             visible: root.clipboardAvailable
             iconName: "content_paste"
             iconSize: Theme.iconSize
-            tooltipText: "Paste from clipboard"
-            onClicked: root.pasteFromClipboard()
+            tooltipText: root.backend && root.backend.clipboardOpen ? "Hide clipboard history" : "Clipboard history"
+            onClicked: {
+                if (root.backend)
+                    root.backend.clipboardOpen = !root.backend.clipboardOpen;
+                else
+                    root.pasteFromClipboard();
+            }
         }
     }
 }

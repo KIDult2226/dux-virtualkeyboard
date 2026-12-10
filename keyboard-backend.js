@@ -58,6 +58,19 @@ function keyRequest(keycode, action, modifiers) {
     return request;
 }
 
+// Key height scale for the split/full grids. 100 = 45px keys; the clamp keeps
+// the board usable and stops a stray drag from covering the whole screen.
+var KEY_HEIGHT_DEFAULT_PERCENT = 100;
+var KEY_HEIGHT_MIN_PERCENT = 70;
+var KEY_HEIGHT_MAX_PERCENT = 150;
+
+function clampKeyHeightPercent(percent) {
+    var value = Number(percent);
+    if (!isFinite(value))
+        return KEY_HEIGHT_DEFAULT_PERCENT;
+    return Math.min(KEY_HEIGHT_MAX_PERCENT, Math.max(KEY_HEIGHT_MIN_PERCENT, value));
+}
+
 function describe(backend) {
     if (backend === VIRTUAL_KEYBOARD)
         return "Wayland virtual keyboard";

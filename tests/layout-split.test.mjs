@@ -10,6 +10,11 @@ const split = loadQmlJs("layout-split.js", [
     "gapFraction",
     "gapWidth",
     "clusterWidth",
+    "geometry",
+    "clampOffsetPercent",
+    "OFFSET_MIN_PERCENT",
+    "OFFSET_MAX_PERCENT",
+    "OFFSET_DEFAULT_PERCENT",
     "normalizeLayoutMode",
     "GAP_DEFAULT_PERCENT",
     "GAP_MIN_PERCENT",
@@ -140,4 +145,47 @@ test("layout mode normalisation keeps only the two known modes", () => {
     assert.equal(split.normalizeLayoutMode("SPLIT"), "full");
     assert.equal(split.normalizeLayoutMode(undefined), "full");
     assert.equal(split.normalizeLayoutMode(""), "full");
+});
+
+test("gap offset is clamped to the settings range", () => {
+    assert.equal(split.OFFSET_DEFAULT_PERCENT, 0);
+    assert.equal(split.OFFSET_MIN_PERCENT, -15);
+    assert.equal(split.OFFSET_MAX_PERCENT, 15);
+    assert.equal(split.clampOffsetPercent(40), 15);
+    assert.equal(split.clampOffsetPercent(-40), -15);
+    assert.equal(split.clampOffsetPercent("nonsense"), 0);
+    assert.equal(split.clampOffsetPercent(undefined), 0);
+});
+
+test("a centred geometry splits the remaining width evenly", () => {
+    const g = split.geometry(1000, 8, 0);
+    assert.equal(g.gap, 80);
+    assert.equal(g.left, 460);
+    assert.equal(g.right, 460);
+});
+
+test("moving the gap grows one cluster and shrinks the other by the same amount", () => {
+    const centred = split.geometry(1000, 8, 0);
+    const right = split.geometry(1000, 8, 10);
+    assert.equal(right.gap, centred.gap);
+    assert.equal(right.left, 560);
+    assert.equal(right.right, 360);
+    assert.equal(right.left + right.right + right.gap, 1000);
+
+    const left = split.geometry(1000, 8, -10);
+    assert.equal(left.left, 360);
+    assert.equal(left.right, 560);
+});
+
+test("cluster widths never overlap the gap or go negative", () => {
+    for (const width of [600, 1000, 1400]) {
+        for (const gap of [2, 8, 20]) {
+            for (const offset of [-15, 0, 15]) {
+                const g = split.geometry(width, gap, offset);
+                assert.ok(g.left >= 0 && g.right >= 0);
+                assert.equal(g.left + g.right + g.gap, width, `width ${width} gap ${gap} offset ${offset}`);
+            }
+        }
+    }
+    assert.deepEqual(split.geometry(0, 8, 0), { gap: 0, left: 0, right: 0 });
 });

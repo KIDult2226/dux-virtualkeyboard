@@ -49,6 +49,20 @@ StyledRect {
         width: root.contentWidth
         spacing: Theme.spacingM
 
+        ClipboardPanel {
+            Layout.fillWidth: true
+            backend: root.backend
+        }
+
+        HandwritingPanel {
+            Layout.fillWidth: true
+            backend: root.backend
+            onTextRecognized: text => {
+                if (root.backend)
+                    root.backend.commitText(text);
+            }
+        }
+
         CandidateBar {
             Layout.fillWidth: true
             backend: root.backend

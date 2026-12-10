@@ -36,6 +36,14 @@ Item {
     property string layoutMode: "full"
     property string page: "letters"
     property int gapPercent: 8
+    // Signed offset of the split gap as a percentage of the keyboard width.
+    property int splitOffsetPercent: 0
+    // 100 = 45px keys; scales the board height (split and full alike).
+    property int keyHeightPercent: 100
+    // Clipboard history strip, owned here so a dock <-> float swap keeps it.
+    property bool clipboardOpen: false
+    // Handwriting strip (draw + optional recognizer hook).
+    property bool handwritingOpen: false
 
     property bool hapticsEnabled: true
     property int hapticsStrength: 50
@@ -125,6 +133,29 @@ Item {
     // fcitx5's own switch hotkey (Ctrl+Space), the same keys a physical
     // keyboard would send. Used by the IME button when the shell has no
     // cycleInputMethod() of its own.
+    // Unicode keys (emoji, math) cannot be expressed as keycodes: put the text
+    // on the clipboard and send the shell's paste chord, then leave it there
+    // (no way to restore the previous clipboard without racing the paste).
+    function commitText(text) {
+        if (!text)
+            return;
+        const capabilities = DMSService.capabilities || [];
+        const clipboardAvailable = DMSService.isConnected && (capabilities.length === 0 || capabilities.includes("clipboard"));
+        if (!clipboardAvailable) {
+            console.warn("virtualKeyboard: clipboard unavailable, cannot type", text);
+            return;
+        }
+        DMSService.sendRequest("clipboard.copy", {
+            "text": text
+        }, function (response) {
+            if (response && response.error) {
+                console.warn("virtualKeyboard: clipboard.copy failed", response.error);
+                return;
+            }
+            ClipboardService.sendPasteKeystroke();
+        });
+    }
+
     function toggleInputMethod() {
         root.press(29);
         root.press(57);
@@ -150,6 +181,8 @@ Item {
         applyingSettings = true;
         root.layoutMode = SplitLayout.normalizeLayoutMode(pluginService.loadPluginData(pluginId, "layoutMode", "full"));
         root.gapPercent = SplitLayout.clampGapPercent(pluginService.loadPluginData(pluginId, "gapPercent", SplitLayout.GAP_DEFAULT_PERCENT));
+        root.splitOffsetPercent = SplitLayout.clampOffsetPercent(pluginService.loadPluginData(pluginId, "splitOffsetPercent", SplitLayout.OFFSET_DEFAULT_PERCENT));
+        root.keyHeightPercent = Backend.clampKeyHeightPercent(pluginService.loadPluginData(pluginId, "keyHeightPercent", Backend.KEY_HEIGHT_DEFAULT_PERCENT));
         root.hapticsEnabled = pluginService.loadPluginData(pluginId, "haptics", true) !== false;
         root.hapticsStrength = Number(pluginService.loadPluginData(pluginId, "hapticsStrength", 50));
         applyingSettings = false;
@@ -162,8 +195,15 @@ Item {
         pluginService.savePluginData(pluginId, key, value);
     }
 
+    // One auxiliary strip at a time: the board is already tall, and both strips
+    // need the same space above the keys.
+    onClipboardOpenChanged: if (root.clipboardOpen) root.handwritingOpen = false
+    onHandwritingOpenChanged: if (root.handwritingOpen) root.clipboardOpen = false
+
     onLayoutModeChanged: root.persist("layoutMode", root.layoutMode)
     onGapPercentChanged: root.persist("gapPercent", root.gapPercent)
+    onSplitOffsetPercentChanged: root.persist("splitOffsetPercent", root.splitOffsetPercent)
+    onKeyHeightPercentChanged: root.persist("keyHeightPercent", root.keyHeightPercent)
     onHapticsEnabledChanged: root.persist("haptics", root.hapticsEnabled)
     onHapticsStrengthChanged: root.persist("hapticsStrength", root.hapticsStrength)
 

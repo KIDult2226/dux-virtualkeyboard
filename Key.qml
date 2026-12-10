@@ -17,6 +17,8 @@ StyledRect {
 
     readonly property string keytype: keyData.keytype
     readonly property string shape: keyData.shape
+    readonly property bool isTextKey: keytype === "text"
+    readonly property bool forcesShift: keyData.shift === true
     readonly property int keycode: keyData.keycode || 0
     readonly property bool isEmpty: shape === "empty"
     readonly property bool isPageKey: keytype === "page"
@@ -32,7 +34,7 @@ StyledRect {
     property int touchCount: 0
 
     readonly property real baseWidth: 45
-    readonly property real baseHeight: 45
+    readonly property real baseHeight: 45 * (backend ? Math.max(0.5, backend.keyHeightPercent / 100) : 1)
 
     implicitWidth: baseWidth * KeyShape.widthMultiplier(shape)
     implicitHeight: baseHeight * KeyShape.heightMultiplier(shape)
@@ -71,12 +73,12 @@ StyledRect {
     // form, obvious without a hint. Only symbol/number keys (whose shifted
     // character isn't guessable) get one.
     readonly property bool isLetter: /^[a-zA-Z]$/.test(keyData.label)
-    readonly property bool showsSecondaryLabel: !isBackspace && !isEnter && !isShiftKey && !isLetter && !!keyData.labelShift
+    readonly property bool showsSecondaryLabel: !isBackspace && !isEnter && !isShiftKey && !isLetter && !isTextKey && !!keyData.labelShift
 
     StyledText {
         anchors.centerIn: parent
         visible: !root.isBackspace && !root.isEnter
-        text: KeyShape.labelFor(root.keyData, root.backend ? root.backend.shiftMode : 0)
+        text: root.isTextKey ? root.keyData.label : KeyShape.labelFor(root.keyData, root.backend ? root.backend.shiftMode : 0)
         font.pixelSize: root.shape === "fn" ? Theme.fontSizeSmall : Theme.fontSizeMedium
         color: root.latched ? Theme.primary : Theme.surfaceText
     }
@@ -126,8 +128,10 @@ StyledRect {
         root.isPressed = true;
         ripple.trigger(x, y, true);
         root.backend.haptic();
-        if (root.isPageKey)
+        if (root.isPageKey || root.isTextKey)
             return;
+        if (root.forcesShift)
+            root.backend.press(42);
         root.backend.press(root.keycode);
         if (root.isShiftKey && root.backend.shiftMode === 0)
             root.backend.shiftMode = 1;
@@ -145,8 +149,14 @@ StyledRect {
                 root.backend.page = root.keyData.page;
             return;
         }
+        if (root.isTextKey) {
+            root.backend.commitText(root.keyData.text || root.keyData.label);
+            return;
+        }
         if (root.keytype === "normal") {
             root.backend.release(root.keycode);
+            if (root.forcesShift)
+                root.backend.release(42);
             if (root.backend.shiftMode === 1)
                 root.backend.releaseShiftKeys();
         } else if (root.isShiftKey) {
@@ -176,9 +186,11 @@ StyledRect {
             return;
         root.isPressed = false;
         ripple.stop();
-        if (!root.backend || root.isPageKey)
+        if (!root.backend || root.isPageKey || root.isTextKey)
             return;
         root.backend.release(root.keycode);
+        if (root.forcesShift)
+            root.backend.release(42);
         if (root.backend.shiftMode === 1)
             root.backend.releaseShiftKeys();
     }
