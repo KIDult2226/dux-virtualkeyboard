@@ -1,13 +1,17 @@
 {
     "id": "virtualKeyboard",
-    "name": "Virtual Keyboard",
-    "description": "Tablet-grade on-screen keyboard: candidate bar, split thumb layout, multi-touch keys, haptics",
-    "version": "0.2.0",
+    "name": "虚拟键盘",
+    "description": "平板级屏幕键盘：Fcitx5 候选词、分离拇指布局、可视化调整、剪贴板历史、多指输入与触感反馈",
+    "version": "0.3.0",
     "license": "GPL-3.0-only",
     "author": "sitolam",
     "icon": "keyboard",
     "type": "composite",
-    "capabilities": ["daemon", "ipc", "dankbar-widget"],
+    "capabilities": [
+        "daemon",
+        "ipc",
+        "dankbar-widget"
+    ],
     "components": {
         "daemon": "./VirtualKeyboardDaemon.qml",
         "widget": "./VirtualKeyboardWidget.qml"
@@ -16,6 +20,12 @@
     "startupCheck": "./StartupCheck.qml",
     "requires_dms": ">=2.0.0",
     "dependencies": [],
-    "compositors": ["any"],
-    "permissions": ["settings_read", "settings_write", "process"]
+    "compositors": [
+        "any"
+    ],
+    "permissions": [
+        "settings_read",
+        "settings_write",
+        "process"
+    ]
 }

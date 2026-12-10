@@ -40,6 +40,10 @@ Item {
     property int splitOffsetPercent: 0
     // 100 = 45px keys; scales the board height (split and full alike).
     property int keyHeightPercent: 100
+    // Scales key width for the single-area layouts (full QWERTY and pages).
+    property int keyWidthPercent: 100
+    // Visual key-area edit mode (bars, grip, reset/done).
+    property bool adjustMode: false
     // Clipboard history strip, owned here so a dock <-> float swap keeps it.
     property bool clipboardOpen: false
     // Handwriting strip (draw + optional recognizer hook).
@@ -171,6 +175,13 @@ Item {
         root.page = Pages.nextPage(root.page);
     }
 
+    function resetAdjustments() {
+        root.gapPercent = SplitLayout.GAP_DEFAULT_PERCENT;
+        root.splitOffsetPercent = SplitLayout.OFFSET_DEFAULT_PERCENT;
+        root.keyWidthPercent = Backend.KEY_WIDTH_DEFAULT_PERCENT;
+        root.keyHeightPercent = Backend.KEY_HEIGHT_DEFAULT_PERCENT;
+    }
+
     function toggleLayoutMode() {
         root.layoutMode = root.layoutMode === "split" ? "full" : "split";
     }
@@ -183,6 +194,7 @@ Item {
         root.gapPercent = SplitLayout.clampGapPercent(pluginService.loadPluginData(pluginId, "gapPercent", SplitLayout.GAP_DEFAULT_PERCENT));
         root.splitOffsetPercent = SplitLayout.clampOffsetPercent(pluginService.loadPluginData(pluginId, "splitOffsetPercent", SplitLayout.OFFSET_DEFAULT_PERCENT));
         root.keyHeightPercent = Backend.clampKeyHeightPercent(pluginService.loadPluginData(pluginId, "keyHeightPercent", Backend.KEY_HEIGHT_DEFAULT_PERCENT));
+        root.keyWidthPercent = Backend.clampKeyWidthPercent(pluginService.loadPluginData(pluginId, "keyWidthPercent", Backend.KEY_WIDTH_DEFAULT_PERCENT));
         root.hapticsEnabled = pluginService.loadPluginData(pluginId, "haptics", true) !== false;
         root.hapticsStrength = Number(pluginService.loadPluginData(pluginId, "hapticsStrength", 50));
         applyingSettings = false;
@@ -204,6 +216,7 @@ Item {
     onGapPercentChanged: root.persist("gapPercent", root.gapPercent)
     onSplitOffsetPercentChanged: root.persist("splitOffsetPercent", root.splitOffsetPercent)
     onKeyHeightPercentChanged: root.persist("keyHeightPercent", root.keyHeightPercent)
+    onKeyWidthPercentChanged: root.persist("keyWidthPercent", root.keyWidthPercent)
     onHapticsEnabledChanged: root.persist("haptics", root.hapticsEnabled)
     onHapticsStrengthChanged: root.persist("hapticsStrength", root.hapticsStrength)
 

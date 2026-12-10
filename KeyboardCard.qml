@@ -86,14 +86,14 @@ StyledRect {
                     buttonSize: 40
                     iconName: "keep"
                     iconColor: root.pinned ? Theme.primary : Theme.surfaceText
-                    tooltipText: root.pinned ? "Dock to bottom" : "Float"
+                    tooltipText: root.pinned ? "停靠底部" : "悬浮"
                     onClicked: root.pinClicked()
                 }
 
                 DActionButton {
                     buttonSize: 40
                     iconName: "keyboard_hide"
-                    tooltipText: "Hide"
+                    tooltipText: "隐藏"
                     onClicked: root.hideClicked()
                 }
             }
@@ -106,12 +106,34 @@ StyledRect {
                 color: Theme.outlineVariant
             }
 
-            KeyboardLayout {
-                id: keyboard
+            // Host for the key grid plus the visual adjust overlay: the overlay
+            // needs to sit exactly over the board, and a layout-managed child
+            // cannot be anchored inside its own layout.
+            Item {
+                id: keyboardHost
 
-                Layout.fillWidth: true
-                backend: root.backend
-                availableWidth: root.keyboardAvailWidth
+                Layout.fillWidth: false
+                Layout.preferredWidth: keyboard.targetWidth
+                implicitWidth: keyboard.targetWidth
+                implicitHeight: keyboard.implicitHeight
+
+                KeyboardLayout {
+                    id: keyboard
+
+                    anchors.fill: parent
+                    backend: root.backend
+                    availableWidth: root.keyboardAvailWidth
+                }
+
+                SplitAdjustOverlay {
+                    anchors.fill: parent
+                    backend: root.backend
+                    boardWidth: keyboard.targetWidth
+                    leftWidth: keyboard.leftClusterWidth
+                    rightWidth: keyboard.rightClusterWidth
+                    gapWidth: keyboard.splitGap
+                    singleArea: !keyboard.splitLetters
+                }
             }
         }
     }

@@ -8,7 +8,7 @@ PluginSettings {
 
     StyledText {
         width: parent.width
-        text: "Toggle the keyboard with `dms ipc call virtualKeyboard toggle` (bindable to a compositor keybind), or add the optional bar pill to DankBar. Keys are injected through the shell's Wayland virtual keyboard; ydotool is only used on shells without that capability."
+        text: "用 `dms ipc call virtualKeyboard toggle` 打开或收起键盘（可绑定到 compositor 快捷键），也可以把顶栏胶囊加到 DankBar 上。按键通过 shell 的 Wayland 虚拟键盘注入；只有在不支持该能力的旧 shell 上才会回退到 ydotool。"
         font.pixelSize: Theme.fontSizeMedium
         color: Theme.surfaceVariantText
         wrapMode: Text.WordWrap
@@ -16,32 +16,32 @@ PluginSettings {
 
     ToggleSetting {
         settingKey: "pinnedOnStartup"
-        label: "Float by default"
-        description: "Open the keyboard as a movable floating window rather than docked at the bottom of the screen"
+        label: "默认悬浮"
+        description: "打开时使用可移动的悬浮窗口，而不是停靠在屏幕底部"
         defaultValue: false
     }
 
     SelectionSetting {
         settingKey: "layoutMode"
-        label: "Layout"
-        description: "Full is the classic QWERTY table. Split splits the letters into two thumb clusters with a gap between them, for two-handed use on a tablet."
+        label: "键盘布局"
+        description: "全键盘是经典 QWERTY；分离键盘把字母区拆成左右两个拇指键区，中间留白，适合平板双手输入。"
         defaultValue: "full"
         options: [
             {
                 "value": "full",
-                "label": "Full QWERTY"
+                "label": "全键盘"
             },
             {
                 "value": "split",
-                "label": "Split (tablet)"
+                "label": "分离键盘"
             }
         ]
     }
 
     SliderSetting {
         settingKey: "gapPercent"
-        label: "Split centre gap"
-        description: "Width of the gap between the two thumb clusters, as a percentage of the keyboard width"
+        label: "分离键盘中间留白"
+        description: "左右两个键区之间的间距，占键盘宽度的百分比"
         defaultValue: 8
         minimum: 2
         maximum: 20
@@ -50,8 +50,8 @@ PluginSettings {
 
     SliderSetting {
         settingKey: "splitOffsetPercent"
-        label: "Split centre position"
-        description: "Move the gap between the thumb clusters left or right: -15% gives the left thumb more keys, +15% gives the right thumb more. The two halves still add up to the full keyboard width."
+        label: "分离键盘中缝位置"
+        description: "把中缝向左或向右移动：负值给左拇指更多宽度，正值给右拇指更多宽度；两侧宽度始终加起来等于整个键盘宽度。也可以直接点键盘上的“调整键盘布局”按钮，用可视化手柄拖动。"
         defaultValue: 0
         minimum: -15
         maximum: 15
@@ -59,9 +59,19 @@ PluginSettings {
     }
 
     SliderSetting {
+        settingKey: "keyWidthPercent"
+        label: "按键宽度（全键盘 / 数字符号页）"
+        description: "单个按键的宽度百分比（100% = 45px）。只影响全键盘和数字/符号页；分离键盘的按键会自动铺满各自的键区。"
+        defaultValue: 100
+        minimum: 75
+        maximum: 120
+        unit: "%"
+    }
+
+    SliderSetting {
         settingKey: "keyHeightPercent"
-        label: "Key height"
-        description: "Height of every key as a percentage of the 45px default. Applies to full and split layouts alike and makes the whole board shorter or taller."
+        label: "按键高度"
+        description: "所有按键的高度百分比（100% = 45px），让整个键盘变矮或变高，全键盘与分离键盘都生效。"
         defaultValue: 100
         minimum: 70
         maximum: 150
@@ -70,15 +80,15 @@ PluginSettings {
 
     ToggleSetting {
         settingKey: "haptics"
-        label: "Haptic feedback"
-        description: "Pulse the tablet's vibrator on key press. Does nothing on hardware without a motor; no errors are reported."
+        label: "触感反馈"
+        description: "按下按键时触发平板线性马达。没有马达的硬件上会静默跳过，不会报错。"
         defaultValue: true
     }
 
     SliderSetting {
         settingKey: "hapticsStrength"
-        label: "Haptic strength"
-        description: "Pulse length for devices that expose a vibrator through sysfs"
+        label: "触感强度"
+        description: "通过 sysfs 暴露振动器的设备，用这个百分比调整脉冲时长"
         defaultValue: 50
         minimum: 1
         maximum: 100

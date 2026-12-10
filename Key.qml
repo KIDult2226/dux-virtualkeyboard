@@ -33,7 +33,7 @@ StyledRect {
     property bool isPressed: false
     property int touchCount: 0
 
-    readonly property real baseWidth: 45
+    readonly property real baseWidth: 45 * (backend ? Math.max(0.5, backend.keyWidthPercent / 100) : 1)
     readonly property real baseHeight: 45 * (backend ? Math.max(0.5, backend.keyHeightPercent / 100) : 1)
 
     implicitWidth: baseWidth * KeyShape.widthMultiplier(shape)

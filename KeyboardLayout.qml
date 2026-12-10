@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.Common
 import "layout-us.js" as LayoutUs
 import "layout-split.js" as LayoutSplit
 import "keyboard-pages.js" as Pages

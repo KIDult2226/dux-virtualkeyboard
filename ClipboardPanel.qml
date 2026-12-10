@@ -54,7 +54,7 @@ StyledRect {
         if (entry.preview)
             return String(entry.preview).replace(/\s+/g, " ").trim();
         if (entry.isImage)
-            return "Image";
+            return "图片";
         return "Entry " + entry.id;
     }
 
@@ -89,7 +89,7 @@ StyledRect {
 
         StyledText {
             Layout.fillWidth: true
-            text: "Clipboard history"
+            text: "剪贴板历史"
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.surfaceVariantText
         }
@@ -98,7 +98,7 @@ StyledRect {
             buttonSize: 28
             iconName: "refresh"
             iconSize: Theme.iconSize - 6
-            tooltipText: "Refresh"
+            tooltipText: "刷新"
             onClicked: root.refresh()
         }
 
@@ -106,7 +106,7 @@ StyledRect {
             buttonSize: 28
             iconName: "close"
             iconSize: Theme.iconSize - 6
-            tooltipText: "Close"
+            tooltipText: "关闭"
             onClicked: if (root.backend) root.backend.clipboardOpen = false
         }
     }
@@ -190,7 +190,7 @@ StyledRect {
                 buttonSize: 30
                 iconName: "delete"
                 iconColor: Theme.surfaceVariantText
-                tooltipText: "Delete entry"
+                tooltipText: "删除此项"
                 onClicked: root.remove(row.modelData)
             }
         }
@@ -198,7 +198,7 @@ StyledRect {
         StyledText {
             anchors.centerIn: parent
             visible: !root.loading && root.entries.length === 0
-            text: root.loading ? "Loading…" : "Clipboard is empty"
+            text: root.loading ? "加载中…" : "剪贴板为空"
             font.pixelSize: Theme.fontSizeSmall
             color: Theme.surfaceVariantText
         }

@@ -13,6 +13,10 @@ const backend = loadQmlJs("keyboard-backend.js", [
     "requiresYdotool",
     "keyRequest",
     "clampKeyHeightPercent",
+    "clampKeyWidthPercent",
+    "KEY_WIDTH_DEFAULT_PERCENT",
+    "KEY_WIDTH_MIN_PERCENT",
+    "KEY_WIDTH_MAX_PERCENT",
     "KEY_HEIGHT_DEFAULT_PERCENT",
     "KEY_HEIGHT_MIN_PERCENT",
     "KEY_HEIGHT_MAX_PERCENT",
@@ -86,4 +90,14 @@ test("key height percent is clamped so a stray drag cannot hide the board", () =
     assert.equal(backend.clampKeyHeightPercent("nonsense"), 100);
     assert.equal(backend.clampKeyHeightPercent(undefined), 100);
     assert.equal(backend.clampKeyHeightPercent(120), 120);
+});
+
+test("key width percent is clamped to the single-area range", () => {
+    assert.equal(backend.KEY_WIDTH_DEFAULT_PERCENT, 100);
+    assert.equal(backend.KEY_WIDTH_MIN_PERCENT, 75);
+    assert.equal(backend.KEY_WIDTH_MAX_PERCENT, 120);
+    assert.equal(backend.clampKeyWidthPercent(300), 120);
+    assert.equal(backend.clampKeyWidthPercent(10), 75);
+    assert.equal(backend.clampKeyWidthPercent("nonsense"), 100);
+    assert.equal(backend.clampKeyWidthPercent(110), 110);
 });

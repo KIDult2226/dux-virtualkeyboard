@@ -148,7 +148,7 @@ StyledRect {
             iconSize: Theme.iconSize
             enabled: FcitxSupport.hasPrevPage(Fcitx5Service)
             opacity: enabled ? 1 : 0.4
-            tooltipText: "Previous candidates"
+            tooltipText: "上一页候选"
             onClicked: FcitxSupport.prevPage(Fcitx5Service)
         }
 
@@ -158,7 +158,7 @@ StyledRect {
             iconSize: Theme.iconSize
             enabled: FcitxSupport.hasNextPage(Fcitx5Service)
             opacity: enabled ? 1 : 0.4
-            tooltipText: "Next candidates"
+            tooltipText: "下一页候选"
             onClicked: FcitxSupport.nextPage(Fcitx5Service)
         }
 
@@ -173,15 +173,23 @@ StyledRect {
             buttonSize: 40
             iconName: root.pinned ? "vertical_align_bottom" : "picture_in_picture_alt"
             iconSize: Theme.iconSize
-            tooltipText: root.pinned ? "Dock to bottom" : "Float"
+            tooltipText: root.pinned ? "停靠底部" : "悬浮"
             onClicked: root.toggleDockRequested()
+        }
+
+        DActionButton {
+            buttonSize: 40
+            iconName: "open_with"
+            iconColor: root.backend && root.backend.adjustMode ? Theme.primary : Theme.surfaceText
+            tooltipText: root.backend && root.backend.adjustMode ? "完成调整" : "调整键盘布局"
+            onClicked: if (root.backend) root.backend.adjustMode = !root.backend.adjustMode
         }
 
         DActionButton {
             buttonSize: 40
             iconName: root.backend && root.backend.layoutMode === "split" ? "keyboard" : "view_column"
             iconSize: Theme.iconSize
-            tooltipText: root.backend && root.backend.layoutMode === "split" ? "Full layout" : "Split layout"
+            tooltipText: root.backend && root.backend.layoutMode === "split" ? "全键盘" : "分离键盘"
             onClicked: root.backend.toggleLayoutMode()
         }
 
@@ -241,7 +249,7 @@ StyledRect {
             buttonSize: 40
             iconName: "draw"
             iconColor: root.backend && root.backend.handwritingOpen ? Theme.primary : Theme.surfaceText
-            tooltipText: "Handwriting"
+            tooltipText: "手写"
             onClicked: if (root.backend) root.backend.handwritingOpen = !root.backend.handwritingOpen
         }
 
@@ -250,7 +258,7 @@ StyledRect {
             visible: root.clipboardAvailable
             iconName: "content_paste"
             iconSize: Theme.iconSize
-            tooltipText: root.backend && root.backend.clipboardOpen ? "Hide clipboard history" : "Clipboard history"
+            tooltipText: root.backend && root.backend.clipboardOpen ? "隐藏剪贴板" : "剪贴板历史"
             onClicked: {
                 if (root.backend)
                     root.backend.clipboardOpen = !root.backend.clipboardOpen;
