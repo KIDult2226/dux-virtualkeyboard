@@ -21,6 +21,20 @@ PluginSettings {
         defaultValue: false
     }
 
+    ToggleSetting {
+        settingKey: "dockOnAutoShow"
+        label: "自动弹出时停靠底部"
+        description: "为输入框留出空间。手动打开仍按原来的悬浮或停靠设置显示。"
+        defaultValue: false
+    }
+
+    ToggleSetting {
+        settingKey: "imeSwitchWithShift"
+        label: "用 Shift 切换中英文"
+        description: "点候选栏的输入法按钮时发送一次独立的 Shift，适用于微信输入法等。键盘上的 Shift 仍用于大写。"
+        defaultValue: false
+    }
+
     SelectionSetting {
         settingKey: "layoutMode"
         label: "键盘布局"

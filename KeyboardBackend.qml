@@ -34,6 +34,7 @@ Item {
     property var heldKeycodes: []
 
     property string layoutMode: "full"
+    property bool imeSwitchWithShift: false
     property string page: "letters"
     property int gapPercent: 8
     // Signed offset of the split gap as a percentage of the keyboard width.
@@ -134,9 +135,6 @@ Item {
         }
     }
 
-    // fcitx5's own switch hotkey (Ctrl+Space), the same keys a physical
-    // keyboard would send. Used by the IME button when the shell has no
-    // cycleInputMethod() of its own.
     // Unicode keys (emoji, math) cannot be expressed as keycodes: put the text
     // on the clipboard and send the shell's paste chord, then leave it there
     // (no way to restore the previous clipboard without racing the paste).
@@ -161,6 +159,15 @@ Item {
     }
 
     function toggleInputMethod() {
+        // A latched Shift is for uppercase typing. An IME toggle needs a
+        // standalone press and release, like a physical language-switch key.
+        if (root.imeSwitchWithShift) {
+            if (root.shiftMode !== 0)
+                root.releaseShiftKeys();
+            else
+                root.tap(42);
+            return;
+        }
         root.press(29);
         root.press(57);
         root.release(57);
@@ -191,6 +198,7 @@ Item {
             return;
         applyingSettings = true;
         root.layoutMode = SplitLayout.normalizeLayoutMode(pluginService.loadPluginData(pluginId, "layoutMode", "full"));
+        root.imeSwitchWithShift = pluginService.loadPluginData(pluginId, "imeSwitchWithShift", false) === true;
         root.gapPercent = SplitLayout.clampGapPercent(pluginService.loadPluginData(pluginId, "gapPercent", SplitLayout.GAP_DEFAULT_PERCENT));
         root.splitOffsetPercent = SplitLayout.clampOffsetPercent(pluginService.loadPluginData(pluginId, "splitOffsetPercent", SplitLayout.OFFSET_DEFAULT_PERCENT));
         root.keyHeightPercent = Backend.clampKeyHeightPercent(pluginService.loadPluginData(pluginId, "keyHeightPercent", Backend.KEY_HEIGHT_DEFAULT_PERCENT));

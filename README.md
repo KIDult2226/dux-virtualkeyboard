@@ -51,6 +51,10 @@ The docked keyboard reserves the bottom of the screen through its layer
 surface's `exclusiveZone`, so niri shrinks the tiled area instead of letting
 the keyboard cover the focused input line. The floating variant keeps
 `exclusiveZone` at 0 and stays an overlay.
+Enable **Dock on automatic open** (`dockOnAutoShow`) to reserve space for
+the editor even if you normally use a floating keyboard. The pin button
+still works during editing. Automatic docking does not change where the
+next manually opened keyboard appears.
 
 ## How it types
 
@@ -76,6 +80,11 @@ appears above the keys with the preedit text, a horizontally scrollable
 candidate strip, page arrows and quick tool buttons; otherwise the card is
 just keys. Typing keystrokes that fcitx has to compose (pinyin, kana, …) is
 only possible through that backend — `ydotool` types the raw characters.
+
+For engines such as WeTypeX that use a standalone Shift to switch languages,
+enable **用 Shift 切换中英文** (`imeSwitchWithShift`). Tap the input method
+button on the candidate bar to switch. The regular Shift keys keep their
+one-shot uppercase and caps-lock behavior.
 
 Modifiers latch rather than requiring two hands: tapping `Shift` arms it for
 the next key, tapping it twice in quick succession caps-locks it, and `Ctrl`,
@@ -226,6 +235,7 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 | --- | --- | --- |
 | Auto-show without a physical keyboard | on | open on a text-input activation or an IME request only while no real keyboard is attached; never at startup, never after the user closed it for the same edit |
 | Float by default | off | open as a floating window rather than docked |
+| Dock on automatic open | off | start each automatic open at the bottom without changing the manual mode |
 | Layout | Full QWERTY | full or split thumb layout |
 | Split centre gap | 8 % | width of the gap between the thumb clusters |
 | Haptic feedback | on | pulse the vibrator on key press |

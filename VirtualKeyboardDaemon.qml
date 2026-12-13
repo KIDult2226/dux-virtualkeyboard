@@ -65,10 +65,15 @@ PluginComponent {
     function applyGate(gateResult) {
         if (!gateResult || !gateResult.action)
             return;
-        if (gateResult.action === "open")
-            root.openKeyboardNow();
-        else if (gateResult.action === "close")
+        if (gateResult.action === "open") {
+            // A second open can claim a visible board, not add another surface.
+            if (root.openRequested)
+                return;
+            const dock = !gateResult.manual && root.pluginService?.loadPluginData(root.pluginId, "dockOnAutoShow", false);
+            root.openKeyboardNow(root.pinned && !dock);
+        } else if (gateResult.action === "close") {
             root.closeKeyboardNow();
+        }
     }
 
     function requestAutoShow() {
@@ -166,7 +171,7 @@ PluginComponent {
         keyboardBackend.releaseAllKeys();
         dockedLoader.active = false;
         floatingLoader.active = false;
-        root.openKeyboardNow();
+        root.openKeyboardNow(root.pinned);
     }
 
     // Closing frees the window, but only once it is certain nothing reopened
@@ -192,10 +197,10 @@ PluginComponent {
     }
 
     // Applying a gate decision. These never change the gate's ownership.
-    function openKeyboardNow() {
+    function openKeyboardNow(floating: bool) {
         ShowGate.noteOpened(root.showGate);
         root.openRequested = true;
-        if (root.pinned) {
+        if (floating) {
             floatingLoader.active = true;
             if (root.floatingWindow)
                 root.floatingWindow.show();
@@ -316,7 +321,7 @@ PluginComponent {
             const fw = root.floatingWindow;
             const dw = root.dockedWindow;
             return JSON.stringify({
-                pinned: root.pinned,
+                pinned: root.openRequested ? floatingLoader.active : root.pinned,
                 openRequested: root.openRequested,
                 keyboardOpen: root.keyboardOpen,
                 dockedActive: dockedLoader.active,

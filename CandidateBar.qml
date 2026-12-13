@@ -51,7 +51,7 @@ StyledRect {
     }
 
     function switchInputMethod() {
-        if (!FcitxSupport.cycleInputMethod(Fcitx5Service))
+        if (root.backend.imeSwitchWithShift || !FcitxSupport.cycleInputMethod(Fcitx5Service))
             root.backend.toggleInputMethod();
     }
 
