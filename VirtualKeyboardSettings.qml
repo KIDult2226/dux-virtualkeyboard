@@ -80,8 +80,8 @@ PluginSettings {
 
     ToggleSetting {
         settingKey: "autoShowNoKeyboard"
-        label: "无物理键盘时自动弹出"
-        description: "启动时若检测不到物理键盘（/dev/input/by-path/*-event-kbd），自动打开虚拟键盘。另外，Fcitx5 发出 ShowVirtualKeyboard 时也会弹出。Wayland 不向 shell 暴露任意应用的输入焦点，所以无法在“点进输入框”时无条件自动弹出。"
+        label: "无实体键盘时允许自动弹出"
+        description: "仅在应用请求时（例如 Fcitx5 的 ShowVirtualKeyboard）且当前没有实体键盘、此开关开启时才自动打开。启动时不会自动弹出；接入实体键盘后自动请求被忽略；断开键盘只解除拦截，不会立即弹出。手动打开（托盘 / 药丸 / IPC）始终可用，接入键盘也不会关闭手动打开的键盘。实体键盘通过 /proc/bus/input/devices 结合 udev 热插拔识别，不轮询。"
         defaultValue: true
     }
 

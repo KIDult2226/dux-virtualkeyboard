@@ -22,11 +22,56 @@ PluginComponent {
     readonly property bool keyboardOpen: !!(root.dockedWindow && root.dockedWindow.keyboardVisible) || !!(root.floatingWindow && root.floatingWindow.keyboardVisible)
 
     property var imeConnection: null
-    // Tablet mode: no physical keyboard attached. Probed once; the keyboard
-    // can then show itself without the user finding a hotkey.
-    property bool hasPhysicalKeyboard: false
-    property bool keyboardProbed: false
+    // Automatic show requests (Fcitx5's ShowVirtualKeyboard, for example) are
+    // gated on the keyboard state below. Manual open/toggle/pill actions are
+    // never gated: a connected keyboard must not disable a keyboard the user
+    // asks for explicitly, and it must not close one they opened.
     readonly property bool autoShowNoKeyboard: pluginService ? pluginService.loadPluginData(pluginId, "autoShowNoKeyboard", true) !== false : true
+    property bool openedManually: false
+    property bool hadPhysicalKeyboard: false
+    property string pendingAutoShow: ""
+
+    readonly property bool hasPhysicalKeyboard: keyboardDevices.hasPhysicalKeyboard
+    readonly property bool keyboardProbed: keyboardDevices.probed
+
+    KeyboardDevices {
+        id: keyboardDevices
+    }
+
+    // Hotplug: connecting a keyboard suppresses automatic opens and closes a
+    // keyboard that was opened automatically. A manual one stays. Disconnecting
+    // only lifts the suppression; it never pops the keyboard by itself.
+    Connections {
+        target: keyboardDevices
+
+        function onChanged() {
+            const connected = keyboardDevices.hasPhysicalKeyboard;
+            if (connected && !root.hadPhysicalKeyboard && root.keyboardOpen && !root.openedManually)
+                root.closeKeyboard();
+            root.hadPhysicalKeyboard = connected;
+
+            if (keyboardDevices.probed && root.pendingAutoShow !== "") {
+                const allowed = root.autoShowNoKeyboard && !connected;
+                root.pendingAutoShow = "";
+                if (allowed)
+                    root.openKeyboard(false);
+            }
+        }
+    }
+
+    function requestAutoShow() {
+        if (!root.autoShowNoKeyboard)
+            return;
+        if (!keyboardDevices.probed) {
+            // The initial probe is still in flight; let its result decide
+            // instead of assuming "no keyboard" and popping up.
+            root.pendingAutoShow = "auto";
+            return;
+        }
+        if (keyboardDevices.hasPhysicalKeyboard)
+            return;
+        root.openKeyboard(false);
+    }
 
     KeyboardBackend {
         id: keyboardBackend
@@ -45,15 +90,6 @@ PluginComponent {
     // The shell's virtual-keyboard API lands independently of this plugin, so
     // the signal is attached dynamically and simply never connects on an
     // older shell (candidate bar hidden, keys still work through ydotool).
-    function probePhysicalKeyboard() {
-        Proc.runCommand("virtualKeyboard.kbdProbe", ["sh", "-c", "ls /dev/input/by-path/*-event-kbd 2>/dev/null | head -n1"], function (stdout, exitCode) {
-            root.hasPhysicalKeyboard = exitCode === 0 && stdout.trim() !== "";
-            root.keyboardProbed = true;
-            if (!root.hasPhysicalKeyboard && root.autoShowNoKeyboard && !root.openRequested)
-                root.openKeyboard();
-        }, 0, -1, root);
-    }
-
     function connectIme() {
         if (root.imeConnection)
             return;
@@ -67,7 +103,7 @@ PluginComponent {
             // fcitx5 with no preedit yet; treating it as "close" would tear
             // the keyboard down immediately after opening it. The keyboard's
             // own hide button is the only close path.
-            root.openKeyboard();
+            root.requestAutoShow();
         });
     }
 
@@ -76,9 +112,11 @@ PluginComponent {
     }
 
     Component.onCompleted: {
+        // Keyboard state is probed by KeyboardDevices; nothing opens the
+        // keyboard at startup. Automatic opens only follow an explicit
+        // request (Fcitx5) and only with no physical keyboard attached.
         root.probeKeyBackend();
         root.connectIme();
-        Qt.callLater(root.probePhysicalKeyboard);
     }
 
     Component.onDestruction: {
@@ -103,6 +141,7 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
+                root.openedManually = false;
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -124,6 +163,7 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
+                root.openedManually = false;
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -142,7 +182,7 @@ PluginComponent {
         keyboardBackend.releaseAllKeys();
         dockedLoader.active = false;
         floatingLoader.active = false;
-        openKeyboard();
+        openKeyboard(root.openedManually);
     }
 
     // Closing frees the window, but only once it is certain nothing reopened
@@ -156,7 +196,14 @@ PluginComponent {
         floatingLoader.active = false;
     }
 
-    function openKeyboard() {
+    function openKeyboard(manual) {
+        // A manual open marks the keyboard as user-owned. An automatic open
+        // only clears that flag when it opens a closed keyboard; it must not
+        // take ownership away from a manually opened one.
+        if (manual === true)
+            root.openedManually = true;
+        else if (!root.keyboardOpen)
+            root.openedManually = false;
         root.openRequested = true;
         if (root.pinned) {
             floatingLoader.active = true;
@@ -173,6 +220,7 @@ PluginComponent {
 
     function closeKeyboard() {
         root.openRequested = false;
+        root.openedManually = false;
         if (root.dockedWindow)
             root.dockedWindow.hide();
         if (root.floatingWindow)
@@ -188,7 +236,7 @@ PluginComponent {
                 return;
             const wantOpen = PluginService.getGlobalVar(root.pluginId, "open", false);
             if (wantOpen && !root.keyboardOpen)
-                root.openKeyboard();
+                root.openKeyboard(true);
             else if (!wantOpen && root.keyboardOpen)
                 root.closeKeyboard();
         }
@@ -202,12 +250,12 @@ PluginComponent {
                 root.closeKeyboard();
                 return "VIRTUALKEYBOARD_CLOSED";
             }
-            root.openKeyboard();
+            root.openKeyboard(true);
             return "VIRTUALKEYBOARD_OPENED";
         }
 
         function open(): string {
-            root.openKeyboard();
+            root.openKeyboard(true);
             return "VIRTUALKEYBOARD_OPENED";
         }
 
@@ -228,7 +276,7 @@ PluginComponent {
         function adjust(): string {
             keyboardBackend.adjustMode = !keyboardBackend.adjustMode;
             if (!root.keyboardOpen)
-                root.openKeyboard();
+                root.openKeyboard(true);
             return keyboardBackend.adjustMode ? "ADJUST_ON" : "ADJUST_OFF";
         }
 
@@ -236,6 +284,14 @@ PluginComponent {
             if (!root.keyboardProbed)
                 return "UNKNOWN";
             return root.hasPhysicalKeyboard ? "YES" : "NO";
+        }
+
+        function keyboardCount(): string {
+            return String(keyboardDevices.keyboardCount);
+        }
+
+        function keyboardNames(): string {
+            return JSON.stringify(keyboardDevices.keyboardNames);
         }
 
         function close(): string {
