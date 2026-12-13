@@ -11,8 +11,7 @@ movable window when the docked position is in the way.
 
 ![the docked keyboard](screenshots/docked.png)
 
-Pin it and the same keyboard becomes an ordinary floating window — draggable,
-stackable, closable from its own titlebar:
+Pin it to switch to a movable overlay that leaves keyboard focus with the app:
 
 ![the pinned floating keyboard](screenshots/floating.png)
 
@@ -92,13 +91,15 @@ Requires a Dux Shell build with the `virtualkeyboard` capability, or `ydotool`
 on `PATH`. The plugin itself is QML and JavaScript — no build step, and it
 references no path above its own root.
 
-**Any distro**, from the [Dux Shell plugin registry](https://github.com/duxlabs-dev/dux-plugin-registry):
+For this fork install `dux-plugin-virtualkeyboard` from the
+[desktop stack](https://github.com/KIDult2226/desktop-env-forks) together
+with the matching Dux and niri builds. Enable `virtualKeyboard` in Dux
+Settings → Plugins. A user copy with the same ID can shadow the system
+plugin in `/etc/xdg/quickshell/dms-plugins/virtualKeyboard/`.
 
-```bash
-dms plugins install virtualKeyboard
-```
-
-Then enable it in DMS: `Mod+,` → Plugins → enable **Virtual Keyboard**.
+The plugin registry and the Nix example below refer to the upstream plugin,
+not this fork. For automatic opening use a Wayland input method such as
+Fcitx5 and an application supporting text-input-v3.
 
 ### ydotool (fallback only)
 
@@ -176,8 +177,8 @@ bind = SUPER SHIFT, K, exec, dms ipc call virtualKeyboard toggle
 
 There is also an optional DankBar pill (enable the plugin's widget in
 `Mod+,` → DankBar): a keyboard icon that lights up while the keyboard is
-open and toggles it on click. On a touchscreen that is the only way in, since
-a keybind needs a keyboard to press.
+open and toggles it on click. This is also a manual entry point for apps
+that do not expose an editing state to the compositor.
 
 The two buttons on the left edge of the card are **pin** and **hide**:
 
@@ -186,9 +187,9 @@ The two buttons on the left edge of the card are **pin** and **hide**:
 | pin | swap between docked at the bottom and a floating window |
 | hide | close the keyboard (`Escape` does the same while docked with ydotool) |
 
-While floating, dragging the empty padding around the buttons moves the
-window — the compositor moves it natively, so tiling rules, snapping and
-workspaces all behave as they do for any other window.
+Drag the padding around the floating keyboard to move it on the focused
+display. In adjustment mode you can also drag inside the frame. The panel
+is a non-focusing layer surface, not a tiled application window.
 
 When the shell's IME service is available, the candidate bar adds:
 
@@ -232,10 +233,6 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 
 ## Notes
 
-- The docked window sets `exclusiveZone: 0`, so it *overlays* the bottom of
-  the screen rather than shrinking everything above it. Windows do not
-  reflow when it opens, and a maximized window's last rows can end up behind
-  it — pin it if that is in the way.
 - Layouts are plain data: rows of `{keytype, label, labelShift, shape,
   keycode}` with keycodes from `linux/input-event-codes.h` — see
   [`layout-us.js`](layout-us.js), [`layout-split.js`](layout-split.js) and

@@ -62,28 +62,9 @@ Item {
         color: Qt.rgba(0, 0, 0, 0.55)
     }
 
-    // Interior drag: moves a floating keyboard, swallows clicks on the keys.
-    MouseArea {
-        id: moveArea
-
-        anchors.fill: parent
-        enabled: !!root.moveTarget
-        cursorShape: enabled ? Qt.SizeAllCursor : Qt.ArrowCursor
-
-        property real startX: 0
-        property real startY: 0
-
-        onPressed: mouse => {
-            startX = mouse.x;
-            startY = mouse.y;
-        }
-        onPositionChanged: mouse => {
-            if (!pressed || !root.moveTarget)
-                return;
-            root.moveTarget.moveBy(mouse.x - startX, mouse.y - startY);
-            startX = mouse.x;
-            startY = mouse.y;
-        }
+    // Swallow key presses in edit mode even when docked and not movable.
+    KeyboardMoveArea {
+        moveTarget: root.moveTarget
     }
 
     // Frame outline: makes the editable area obvious, matching the grid.

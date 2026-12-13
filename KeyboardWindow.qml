@@ -12,9 +12,7 @@ PanelWindow {
     property bool keyboardVisible: false
 
     signal keyboardClosed
-    // Pin clicked while docked: this window has no way to become a
-    // FloatingWindow itself (different Quickshell window class entirely),
-    // so it asks the daemon to close this one and open the floating variant.
+    // The daemon swaps the docked and floating layer surfaces.
     signal pinRequested
 
     // With the Wayland virtual keyboard the keys are injected into the seat,

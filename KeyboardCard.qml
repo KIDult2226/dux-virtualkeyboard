@@ -9,9 +9,7 @@ StyledRect {
 
     required property var backend
     property bool pinned: false
-    // Set only by the floating window -- lets the drag handle below call
-    // startSystemMove() on it. Left null when docked, where there's nothing
-    // to drag (the panel is anchored to the screen edge).
+    // Docked cards have no move target.
     property var targetWindow: null
     // Width of the surface the card may occupy; 0 means "size to content".
     property real availableWidth: 0
@@ -31,15 +29,10 @@ StyledRect {
     width: root.availableWidth > 0 ? Math.min(root.contentWidth + Theme.spacingL * 2, root.availableWidth) : root.contentWidth + Theme.spacingL * 2
     height: content.implicitHeight + Theme.spacingL * 2
 
-    // Drag handle: clicking empty card padding (anywhere the ColumnLayout below
-    // doesn't cover) starts a compositor-native window move. Declared before
-    // `content` so buttons and keys, painted on top, still get their own
-    // clicks -- this only catches clicks that land on the gaps around them.
-    MouseArea {
-        anchors.fill: parent
-        enabled: root.pinned && !!root.targetWindow
-        cursorShape: enabled ? Qt.SizeAllCursor : Qt.ArrowCursor
-        onPressed: root.targetWindow.startSystemMove()
+    // Behind the controls so a key press never starts a move.
+    KeyboardMoveArea {
+        enabled: !!root.targetWindow
+        moveTarget: root.targetWindow
     }
 
     ColumnLayout {

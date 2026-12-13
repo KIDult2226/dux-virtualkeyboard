@@ -18,15 +18,18 @@ PanelWindow {
     // window and reopen the docked PanelWindow variant.
     signal unpinRequested
 
-    // Free positioning: the layer surface is anchored top-left, so movement is
-    // expressed as an offset on its margins. Offset and size are clamped so
-    // the keyboard cannot be dragged fully off the screen.
+    readonly property int maxLeft: Math.max(0, width - card.width)
+    readonly property int maxTop: Math.max(0, height - card.height)
+    readonly property int initialLeft: Math.round(maxLeft / 2)
+    readonly property int initialTop: Math.max(0, maxTop - 80)
     property real offsetX: 0
     property real offsetY: 0
 
     function moveBy(dx, dy) {
-        offsetX += dx;
-        offsetY += dy;
+        // Start from the clamped position so dragging back from an edge
+        // never has to undo an accumulated off-screen offset.
+        offsetX = Math.max(0, Math.min(maxLeft, card.x + dx)) - initialLeft;
+        offsetY = Math.max(0, Math.min(maxTop, card.y + dy)) - initialTop;
     }
 
     function show() {
@@ -43,20 +46,17 @@ PanelWindow {
         keyboardClosed();
     }
 
-    // Layer surfaces have no compositor-native window move. The drag handle
-    // is a no-op here; the pin button switches to the docked variant.
-    function startSystemMove() {}
-
     visible: keyboardVisible
     color: "transparent"
+    // Keep the grab in one coordinate space, even when the pointer outruns
+    // the card. Only the card receives input; the rest passes through.
     anchors {
         top: true
         left: true
+        right: true
+        bottom: true
     }
-    margins {
-        top: root.screen ? Math.round(Math.min(root.screen.height - root.implicitHeight, Math.max(0, root.screen.height - root.implicitHeight - 80 + root.offsetY))) : 0
-        left: root.screen ? Math.round(Math.min(root.screen.width - root.implicitWidth, Math.max(0, (root.screen.width - root.implicitWidth) / 2 + root.offsetX))) : 0
-    }
+    mask: Region { item: card }
     implicitWidth: card.width
     implicitHeight: card.height
     exclusiveZone: 0
@@ -72,7 +72,8 @@ PanelWindow {
     KeyboardCard {
         id: card
 
-        anchors.centerIn: parent
+        x: Math.max(0, Math.min(root.maxLeft, root.initialLeft + root.offsetX))
+        y: Math.max(0, Math.min(root.maxTop, root.initialTop + root.offsetY))
         backend: root.backend
         pinned: true
         targetWindow: root

@@ -157,13 +157,7 @@ PluginComponent {
         }
     }
 
-    // Pin/unpin swaps which window class is showing the keyboard (docked
-    // PanelWindow vs floating FloatingWindow -- two different Quickshell
-    // window types, not a property toggle on one window). Unloading the
-    // loader that owns the window currently running *its own* pinRequested/
-    // unpinRequested handler needs to happen after that handler returns, not
-    // from inside it -- hence the Qt.callLater at each call site landing
-    // here rather than touching the loaders directly.
+    // Defer the swap until the emitting surface's pin handler has returned.
     function switchWindowMode() {
         if (!root.openRequested)
             return;
