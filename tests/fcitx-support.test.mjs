@@ -4,7 +4,6 @@ import { loadQmlJs } from "./qmljs.mjs";
 
 const fcitx = loadQmlJs("fcitx-support.js", [
     "safeGet",
-    "signalObject",
     "hasVirtualKeyboard",
     "preeditText",
     "preeditCaret",
@@ -115,13 +114,4 @@ test("actions reach the service only when it implements them", () => {
         fcitx.nextPage(undefined);
         fcitx.setActive({}, false);
     });
-});
-
-test("signal objects are fetched dynamically", () => {
-    const signal = {
-        connect: () => 1
-    };
-    assert.equal(fcitx.signalObject({ vkVisibilityRequested: signal }, "vkVisibilityRequested"), signal);
-    assert.equal(fcitx.signalObject({}, "vkVisibilityRequested"), undefined);
-    assert.equal(fcitx.signalObject(null, "vkVisibilityRequested"), undefined);
 });

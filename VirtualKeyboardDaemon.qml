@@ -22,7 +22,6 @@ PluginComponent {
     readonly property FloatingKeyboardWindow floatingWindow: floatingLoader.item as FloatingKeyboardWindow
     readonly property bool keyboardOpen: !!(root.dockedWindow && root.dockedWindow.keyboardVisible) || !!(root.floatingWindow && root.floatingWindow.keyboardVisible)
 
-    property var imeConnection: null
     // Every visibility decision goes through show-gate.js: automatic requests
     // are gated by the setting and by a physically attached keyboard; manual
     // ones never are. Keeping the rules in one JS module is what lets the Node
@@ -67,7 +66,7 @@ PluginComponent {
         if (!gateResult || !gateResult.action)
             return;
         if (gateResult.action === "open")
-            root.openKeyboardNow(gateResult.manual === true);
+            root.openKeyboardNow();
         else if (gateResult.action === "close")
             root.closeKeyboardNow();
     }
@@ -91,27 +90,16 @@ PluginComponent {
         }, 0, -1, root);
     }
 
-    // The shell's virtual-keyboard API lands independently of this plugin, so
-    // the signal is attached dynamically and simply never connects on an
-    // older shell (candidate bar hidden, keys still work through ydotool).
-    function connectIme() {
-        if (root.imeConnection)
-            return;
-        const signal = FcitxSupport.signalObject(Fcitx5Service, "vkVisibilityRequested");
-        if (!signal || typeof signal.connect !== "function")
-            return;
-        root.imeConnection = signal.connect(function (visible) {
-            if (!root)
-                return;
-            if (visible) {
+    Connections {
+        target: Fcitx5Service
+        ignoreUnknownSignals: true
+
+        function onVkVisibilityRequested(visible) {
+            if (visible)
                 root.requestAutoShow();
-                return;
-            }
-            // A false report arrives as soon as vkSetActive(true) reaches
-            // fcitx5 with no preedit yet. It may cancel an automatic open that
-            // has not happened yet, but it must never close an open keyboard.
-            ShowGate.hideSignal(root.showGate);
-        });
+            else
+                ShowGate.hideSignal(root.showGate);
+        }
     }
 
     function setImeActive(value) {
@@ -119,18 +107,22 @@ PluginComponent {
     }
 
     Component.onCompleted: {
-        // Keyboard state is probed by KeyboardDevices; nothing opens the
-        // keyboard at startup. Automatic opens only follow an explicit
-        // request (Fcitx5) and only with no physical keyboard attached.
         ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
         root.probeKeyBackend();
-        root.connectIme();
     }
 
-    Component.onDestruction: {
-        if (root.imeConnection)
-            root.imeConnection.disconnect();
+    Component.onDestruction: root.setImeActive(false)
+
+    function finishClose() {
+        // A late signal from the previous window must not close its replacement.
+        if (root.keyboardOpen)
+            return;
+        root.openRequested = false;
+        ShowGate.closed(root.showGate);
+        PluginService.setGlobalVar(root.pluginId, "open", false);
+        keyboardBackend.releaseAllKeys();
         root.setImeActive(false);
+        Qt.callLater(root.releaseIdleWindows);
     }
 
     LazyLoader {
@@ -145,18 +137,7 @@ PluginComponent {
                 root.pinned = true;
                 Qt.callLater(root.switchWindowMode);
             }
-            onKeyboardClosed: {
-                PluginService.setGlobalVar(root.pluginId, "open", false);
-                keyboardBackend.releaseAllKeys();
-                root.setImeActive(false);
-                // A dock<->float swap destroys the old window after the new one
-                // opened; a late close from it must not clear the live intent.
-                if (!root.keyboardOpen) {
-                    root.openRequested = false;
-                    ShowGate.closed(root.showGate);
-                }
-                Qt.callLater(root.releaseIdleWindows);
-            }
+            onKeyboardClosed: root.finishClose()
         }
     }
 
@@ -172,18 +153,7 @@ PluginComponent {
                 root.pinned = false;
                 Qt.callLater(root.switchWindowMode);
             }
-            onKeyboardClosed: {
-                PluginService.setGlobalVar(root.pluginId, "open", false);
-                keyboardBackend.releaseAllKeys();
-                root.setImeActive(false);
-                // A dock<->float swap destroys the old window after the new one
-                // opened; a late close from it must not clear the live intent.
-                if (!root.keyboardOpen) {
-                    root.openRequested = false;
-                    ShowGate.closed(root.showGate);
-                }
-                Qt.callLater(root.releaseIdleWindows);
-            }
+            onKeyboardClosed: root.finishClose()
         }
     }
 
@@ -195,12 +165,14 @@ PluginComponent {
     // from inside it -- hence the Qt.callLater at each call site landing
     // here rather than touching the loaders directly.
     function switchWindowMode() {
+        if (!root.openRequested)
+            return;
         // The window carrying the latched-modifier buttons is about to be
         // destroyed, so anything it is holding down has to come up first.
         keyboardBackend.releaseAllKeys();
         dockedLoader.active = false;
         floatingLoader.active = false;
-        openKeyboardNow(root.showGate.manual);
+        root.openKeyboardNow();
     }
 
     // Closing frees the window, but only once it is certain nothing reopened
@@ -208,7 +180,7 @@ PluginComponent {
     // toggle-spam or close-then-open in that gap would otherwise destroy the
     // window that was just created.
     function releaseIdleWindows() {
-        if (root.keyboardOpen)
+        if (root.openRequested)
             return;
         dockedLoader.active = false;
         floatingLoader.active = false;
@@ -216,7 +188,7 @@ PluginComponent {
 
     // Manual entry points (pill, IPC, settings): always allowed, even with a
     // physical keyboard attached, and the gate marks the board as user-owned.
-    function openKeyboard(manual) {
+    function openKeyboard() {
         root.applyGate(ShowGate.requestManualOpen(root.showGate));
     }
 
@@ -226,7 +198,7 @@ PluginComponent {
     }
 
     // Applying a gate decision. These never change the gate's ownership.
-    function openKeyboardNow(manual) {
+    function openKeyboardNow() {
         ShowGate.noteOpened(root.showGate);
         root.openRequested = true;
         if (root.pinned) {
@@ -243,12 +215,12 @@ PluginComponent {
     }
 
     function closeKeyboardNow() {
-        root.openRequested = false;
-        if (root.dockedWindow)
+        if (root.dockedWindow?.keyboardVisible)
             root.dockedWindow.hide();
-        if (root.floatingWindow)
+        else if (root.floatingWindow?.keyboardVisible)
             root.floatingWindow.hide();
-        root.setImeActive(false);
+        else
+            root.finishClose();
     }
 
     Connections {
@@ -259,8 +231,8 @@ PluginComponent {
                 return;
             const wantOpen = PluginService.getGlobalVar(root.pluginId, "open", false);
             if (wantOpen && !root.keyboardOpen && !root.openRequested)
-                root.openKeyboard(true);
-            else if (!wantOpen && root.keyboardOpen)
+                root.openKeyboard();
+            else if (!wantOpen && root.openRequested)
                 root.closeKeyboard();
         }
     }
@@ -269,16 +241,16 @@ PluginComponent {
         target: "virtualKeyboard"
 
         function toggle(): string {
-            if (root.keyboardOpen) {
+            if (root.openRequested) {
                 root.closeKeyboard();
                 return "VIRTUALKEYBOARD_CLOSED";
             }
-            root.openKeyboard(true);
+            root.openKeyboard();
             return "VIRTUALKEYBOARD_OPENED";
         }
 
         function open(): string {
-            root.openKeyboard(true);
+            root.openKeyboard();
             return "VIRTUALKEYBOARD_OPENED";
         }
 
@@ -299,7 +271,7 @@ PluginComponent {
         function adjust(): string {
             keyboardBackend.adjustMode = !keyboardBackend.adjustMode;
             if (!root.keyboardOpen)
-                root.openKeyboard(true);
+                root.openKeyboard();
             return keyboardBackend.adjustMode ? "ADJUST_ON" : "ADJUST_OFF";
         }
 

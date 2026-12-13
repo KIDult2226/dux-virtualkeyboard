@@ -17,12 +17,6 @@ function safeGet(service, name) {
     }
 }
 
-// Signal objects are fetched the same way signals are read: dynamically, so a
-// shell that has not grown the signal yet just yields undefined.
-function signalObject(service, name) {
-    return safeGet(service, name);
-}
-
 function call(service, name, args) {
     var fn = safeGet(service, name);
     if (typeof fn !== "function")

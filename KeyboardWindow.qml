@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Common
+import qs.Services
 import qs.Widgets
 
 PanelWindow {
@@ -23,6 +24,9 @@ PanelWindow {
     readonly property bool usesVirtualKeyboard: !!backend && backend.usesVirtualKeyboard
 
     function show() {
+        const target = CompositorService.getFocusedScreen();
+        if (target)
+            root.screen = target;
         keyboardVisible = true;
     }
 
@@ -47,7 +51,8 @@ PanelWindow {
     // The floating variant keeps exclusiveZone 0 -- it is an overlay a user
     // placed, not a reserved screen edge.
     exclusiveZone: root.keyboardVisible ? root.implicitHeight : 0
-    implicitWidth: card.width
+    // Both edges are anchored. The card fits this panel, never the reverse.
+    implicitWidth: root.screen ? root.screen.width : 0
     implicitHeight: card.height + Theme.spacingL * 2
 
     WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
