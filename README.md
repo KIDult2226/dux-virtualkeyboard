@@ -223,6 +223,7 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 
 | setting | default | effect |
 | --- | --- | --- |
+| Auto-show without a physical keyboard | on | open on a text-input activation or an IME request only while no real keyboard is attached; never at startup, never after the user closed it for the same edit |
 | Float by default | off | open as a floating window rather than docked |
 | Layout | Full QWERTY | full or split thumb layout |
 | Split centre gap | 8 % | width of the gap between the thumb clusters |
@@ -245,9 +246,15 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 - Haptics look for `/sys/class/leds/*vibrator*` (or an `aw86927`-style device)
   with a `duration`/`level` file; they fall back to the shell's `haptics`
   capability and otherwise do nothing at all.
-- The keyboard opens and closes itself when the IME service asks for a virtual
-  keyboard (`vkVisibilityRequested`) and marks itself active
-  (`vkSetActive(true/false)`) to match.
+- The keyboard opens itself on a text-input activation forwarded by Dux
+  (`NiriService.textInputActiveChanged`) or on Fcitx5's virtual-keyboard
+  request, but only when no physical keyboard is attached and the setting
+  above allows it. Connecting a keyboard closes only an automatically opened
+  board; a manual one stays, and manual open/toggle/pill always works.
+  Disconnecting a keyboard merely lifts the suppression — it does not pop the
+  keyboard. Closing it by hand during an edit suppresses further automatic
+  opens for that same edit; a fresh activation can open it again. Hotplug is
+  event-driven (`udevadm monitor`), never polled, and startup opens nothing.
 
 ## Development
 

@@ -51,6 +51,18 @@ PluginComponent {
 
     onAutoShowNoKeyboardChanged: ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard)
 
+    // niri's text-input-v3 activation, forwarded by newer Dux. Unknown on
+    // older shells: ignoreUnknownSignals keeps the fallback (Fcitx5 requests)
+    // working and avoids a dynamic connection that could leak.
+    Connections {
+        target: NiriService
+        ignoreUnknownSignals: true
+
+        function onTextInputActiveChanged(active) {
+            root.applyGate(ShowGate.textInputActiveChanged(root.showGate, active));
+        }
+    }
+
     function applyGate(gateResult) {
         if (!gateResult || !gateResult.action)
             return;
@@ -137,8 +149,12 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
-                root.openRequested = false;
-                ShowGate.closed(root.showGate);
+                // A dock<->float swap destroys the old window after the new one
+                // opened; a late close from it must not clear the live intent.
+                if (!root.keyboardOpen) {
+                    root.openRequested = false;
+                    ShowGate.closed(root.showGate);
+                }
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -160,8 +176,12 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
-                root.openRequested = false;
-                ShowGate.closed(root.showGate);
+                // A dock<->float swap destroys the old window after the new one
+                // opened; a late close from it must not clear the live intent.
+                if (!root.keyboardOpen) {
+                    root.openRequested = false;
+                    ShowGate.closed(root.showGate);
+                }
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -207,6 +227,7 @@ PluginComponent {
 
     // Applying a gate decision. These never change the gate's ownership.
     function openKeyboardNow(manual) {
+        ShowGate.noteOpened(root.showGate);
         root.openRequested = true;
         if (root.pinned) {
             floatingLoader.active = true;

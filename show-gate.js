@@ -20,7 +20,11 @@ function createState() {
         keyboardCount: 0,
         open: false,
         manual: false,
-        pending: false
+        pending: false,
+        // niri text-input-v3 activation, forwarded by Dux as
+        // NiriService.textInputActiveChanged (absent on older shells).
+        textInputActive: false,
+        textInputDismissed: false
     };
 }
 
@@ -39,6 +43,12 @@ function setAutoEnabled(state, enabled) {
 
 function requestAuto(state) {
     if (!state.autoEnabled) {
+        state.pending = false;
+        return result("");
+    }
+    // The user closed the keyboard for this text-input activation; repeated
+    // activation messages (or fcitx asks) must not pop it back up.
+    if (state.textInputActive && state.textInputDismissed) {
         state.pending = false;
         return result("");
     }
@@ -68,6 +78,8 @@ function requestManualOpen(state) {
 
 function requestManualClose(state) {
     state.pending = false;
+    if (state.textInputActive)
+        state.textInputDismissed = true;
     state.open = false;
     state.manual = false;
     return result("close", false);
@@ -83,9 +95,51 @@ function hideSignal(state) {
 
 // The window closed by itself (its own hide button, a loader swap, ...).
 function closed(state) {
+    const wasOpen = state.open;
     state.pending = false;
     state.open = false;
     state.manual = false;
+    // A self-close during an active edit is a user dismissal. A gate-driven
+    // close (focus loss, keyboard plugged in) already set open=false, so it is
+    // not mistaken for one.
+    if (wasOpen && state.textInputActive)
+        state.textInputDismissed = true;
+}
+
+// Called whenever a keyboard actually opens (manual, auto or a dock/float
+// swap). An explicit open clears a previous dismissal; a swap must not be
+// mistaken for one.
+function noteOpened(state) {
+    state.open = true;
+    state.textInputDismissed = false;
+}
+
+// Dux forwards niri's text-input-v3 activation (first focus=true, then
+// focus/lock/stream loss=false). Older shells do not emit it at all; Fcitx5's
+// own request still works through requestAuto.
+function textInputActiveChanged(state, active) {
+    const next = active === true;
+    if (next === state.textInputActive) {
+        // Repeated message for the same edit: after a manual close this is
+        // exactly the message that used to resurrect the keyboard.
+        return result("");
+    }
+    state.textInputActive = next;
+    if (!next) {
+        // Explicit focus loss: cancel a request that has not opened, and close
+        // only an automatically opened board. A manual one stays.
+        state.pending = false;
+        state.textInputDismissed = false;
+        if (state.open && !state.manual) {
+            state.open = false;
+            state.manual = false;
+            return result("close", false);
+        }
+        return result("");
+    }
+    // A fresh activation: the previous dismissal belongs to the old edit.
+    state.textInputDismissed = false;
+    return requestAuto(state);
 }
 
 // probed/keyboardCount come from KeyboardDevices. Returns an action when the

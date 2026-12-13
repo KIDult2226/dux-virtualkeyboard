@@ -10,6 +10,8 @@ const Gate = loadQmlJs("show-gate.js", [
     "requestManualClose",
     "hideSignal",
     "closed",
+    "noteOpened",
+    "textInputActiveChanged",
     "setKeyboardState"
 ]);
 
@@ -149,3 +151,118 @@ test("a manual board survives a window close/reopen cycle through the gate", () 
     assert.equal(Gate.requestManualOpen(s).action, "open");
     assert.equal(s.manual, true);
 });
+
+// --- text-input-v3 activation (new Dux signal) ------------------------------
+
+test("first text-input activation opens without Fcitx5", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    const r = Gate.textInputActiveChanged(s, true);
+    assert.equal(r.action, "open");
+    assert.equal(s.open, true);
+    assert.equal(s.manual, false);
+});
+
+test("text-input activation is gated by a physical keyboard and the setting", () => {
+    const withKeyboard = fresh();
+    Gate.setKeyboardState(withKeyboard, true, 2);
+    assert.equal(Gate.textInputActiveChanged(withKeyboard, true).action, "");
+    assert.equal(withKeyboard.open, false);
+
+    const disabled = fresh(false);
+    Gate.setKeyboardState(disabled, true, 0);
+    assert.equal(Gate.textInputActiveChanged(disabled, true).action, "");
+    assert.equal(disabled.open, false);
+});
+
+test("focus loss closes an automatically opened board", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    const r = Gate.textInputActiveChanged(s, false);
+    assert.equal(r.action, "close");
+    assert.equal(s.open, false);
+});
+
+test("focus loss never closes a manually opened board", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 1);
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualOpen(s);
+    assert.equal(Gate.textInputActiveChanged(s, false).action, "");
+    assert.equal(s.open, true);
+    assert.equal(s.manual, true);
+});
+
+test("focus loss cancels a request still waiting for the probe", () => {
+    const s = fresh();
+    Gate.textInputActiveChanged(s, true);
+    assert.equal(s.pending, true);
+    Gate.textInputActiveChanged(s, false);
+    assert.equal(Gate.setKeyboardState(s, true, 0).action, "");
+    assert.equal(s.open, false);
+});
+
+test("a manually closed board is not resurrected by a repeated activation", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualClose(s);
+    assert.equal(s.open, false);
+    const repeated = Gate.textInputActiveChanged(s, true);
+    assert.equal(repeated.action, "");
+    assert.equal(s.open, false);
+});
+
+test("a self-closed board is also treated as dismissed for that edit", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.closed(s);
+    assert.equal(s.textInputDismissed, true);
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "");
+});
+
+test("a new activation after focus loss can open again", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualClose(s);
+    Gate.textInputActiveChanged(s, false);
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "open");
+    assert.equal(s.open, true);
+});
+
+test("repeated activation while open does not change ownership", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualOpen(s);
+    const again = Gate.textInputActiveChanged(s, true);
+    assert.equal(again.action, "");
+    assert.equal(s.manual, true);
+});
+
+test("the legacy Fcitx request still works without the new signal", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    assert.equal(Gate.requestAuto(s).action, "open");
+    assert.equal(s.open, true);
+});
+
+test("the Fcitx false echo still cannot close an open board", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    assert.equal(Gate.hideSignal(s).action, "");
+    assert.equal(s.open, true);
+});
+
+test("connecting a keyboard closes a text-input-opened board", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    assert.equal(Gate.setKeyboardState(s, true, 1).action, "close");
+    assert.equal(s.open, false);
+});
+
