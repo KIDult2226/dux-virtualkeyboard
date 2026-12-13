@@ -7,6 +7,7 @@ import qs.Common
 import qs.Services
 import qs.Modules.Plugins
 import "fcitx-support.js" as FcitxSupport
+import "show-gate.js" as ShowGate
 
 PluginComponent {
     id: root
@@ -22,14 +23,12 @@ PluginComponent {
     readonly property bool keyboardOpen: !!(root.dockedWindow && root.dockedWindow.keyboardVisible) || !!(root.floatingWindow && root.floatingWindow.keyboardVisible)
 
     property var imeConnection: null
-    // Automatic show requests (Fcitx5's ShowVirtualKeyboard, for example) are
-    // gated on the keyboard state below. Manual open/toggle/pill actions are
-    // never gated: a connected keyboard must not disable a keyboard the user
-    // asks for explicitly, and it must not close one they opened.
+    // Every visibility decision goes through show-gate.js: automatic requests
+    // are gated by the setting and by a physically attached keyboard; manual
+    // ones never are. Keeping the rules in one JS module is what lets the Node
+    // tests and the offscreen QML harness drive the exact code used here.
     readonly property bool autoShowNoKeyboard: pluginService ? pluginService.loadPluginData(pluginId, "autoShowNoKeyboard", true) !== false : true
-    property bool openedManually: false
-    property bool hadPhysicalKeyboard: false
-    property string pendingAutoShow: ""
+    readonly property var showGate: ShowGate.createState()
 
     readonly property bool hasPhysicalKeyboard: keyboardDevices.hasPhysicalKeyboard
     readonly property bool keyboardProbed: keyboardDevices.probed
@@ -45,32 +44,25 @@ PluginComponent {
         target: keyboardDevices
 
         function onChanged() {
-            const connected = keyboardDevices.hasPhysicalKeyboard;
-            if (connected && !root.hadPhysicalKeyboard && root.keyboardOpen && !root.openedManually)
-                root.closeKeyboard();
-            root.hadPhysicalKeyboard = connected;
-
-            if (keyboardDevices.probed && root.pendingAutoShow !== "") {
-                const allowed = root.autoShowNoKeyboard && !connected;
-                root.pendingAutoShow = "";
-                if (allowed)
-                    root.openKeyboard(false);
-            }
+            ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
+            root.applyGate(ShowGate.setKeyboardState(root.showGate, keyboardDevices.probed, keyboardDevices.keyboardCount));
         }
     }
 
+    onAutoShowNoKeyboardChanged: ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard)
+
+    function applyGate(gateResult) {
+        if (!gateResult || !gateResult.action)
+            return;
+        if (gateResult.action === "open")
+            root.openKeyboardNow(gateResult.manual === true);
+        else if (gateResult.action === "close")
+            root.closeKeyboardNow();
+    }
+
     function requestAutoShow() {
-        if (!root.autoShowNoKeyboard)
-            return;
-        if (!keyboardDevices.probed) {
-            // The initial probe is still in flight; let its result decide
-            // instead of assuming "no keyboard" and popping up.
-            root.pendingAutoShow = "auto";
-            return;
-        }
-        if (keyboardDevices.hasPhysicalKeyboard)
-            return;
-        root.openKeyboard(false);
+        ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
+        root.applyGate(ShowGate.requestAuto(root.showGate));
     }
 
     KeyboardBackend {
@@ -97,13 +89,16 @@ PluginComponent {
         if (!signal || typeof signal.connect !== "function")
             return;
         root.imeConnection = signal.connect(function (visible) {
-            if (!root || !visible)
+            if (!root)
                 return;
+            if (visible) {
+                root.requestAutoShow();
+                return;
+            }
             // A false report arrives as soon as vkSetActive(true) reaches
-            // fcitx5 with no preedit yet; treating it as "close" would tear
-            // the keyboard down immediately after opening it. The keyboard's
-            // own hide button is the only close path.
-            root.requestAutoShow();
+            // fcitx5 with no preedit yet. It may cancel an automatic open that
+            // has not happened yet, but it must never close an open keyboard.
+            ShowGate.hideSignal(root.showGate);
         });
     }
 
@@ -115,6 +110,7 @@ PluginComponent {
         // Keyboard state is probed by KeyboardDevices; nothing opens the
         // keyboard at startup. Automatic opens only follow an explicit
         // request (Fcitx5) and only with no physical keyboard attached.
+        ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
         root.probeKeyBackend();
         root.connectIme();
     }
@@ -141,7 +137,8 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
-                root.openedManually = false;
+                root.openRequested = false;
+                ShowGate.closed(root.showGate);
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -163,7 +160,8 @@ PluginComponent {
                 PluginService.setGlobalVar(root.pluginId, "open", false);
                 keyboardBackend.releaseAllKeys();
                 root.setImeActive(false);
-                root.openedManually = false;
+                root.openRequested = false;
+                ShowGate.closed(root.showGate);
                 Qt.callLater(root.releaseIdleWindows);
             }
         }
@@ -182,7 +180,7 @@ PluginComponent {
         keyboardBackend.releaseAllKeys();
         dockedLoader.active = false;
         floatingLoader.active = false;
-        openKeyboard(root.openedManually);
+        openKeyboardNow(root.showGate.manual);
     }
 
     // Closing frees the window, but only once it is certain nothing reopened
@@ -196,14 +194,19 @@ PluginComponent {
         floatingLoader.active = false;
     }
 
+    // Manual entry points (pill, IPC, settings): always allowed, even with a
+    // physical keyboard attached, and the gate marks the board as user-owned.
     function openKeyboard(manual) {
-        // A manual open marks the keyboard as user-owned. An automatic open
-        // only clears that flag when it opens a closed keyboard; it must not
-        // take ownership away from a manually opened one.
-        if (manual === true)
-            root.openedManually = true;
-        else if (!root.keyboardOpen)
-            root.openedManually = false;
+        root.applyGate(ShowGate.requestManualOpen(root.showGate));
+    }
+
+    function closeKeyboard() {
+        ShowGate.requestManualClose(root.showGate);
+        root.closeKeyboardNow();
+    }
+
+    // Applying a gate decision. These never change the gate's ownership.
+    function openKeyboardNow(manual) {
         root.openRequested = true;
         if (root.pinned) {
             floatingLoader.active = true;
@@ -218,9 +221,8 @@ PluginComponent {
         root.setImeActive(true);
     }
 
-    function closeKeyboard() {
+    function closeKeyboardNow() {
         root.openRequested = false;
-        root.openedManually = false;
         if (root.dockedWindow)
             root.dockedWindow.hide();
         if (root.floatingWindow)
@@ -235,7 +237,7 @@ PluginComponent {
             if (pluginId !== root.pluginId || varName !== "open")
                 return;
             const wantOpen = PluginService.getGlobalVar(root.pluginId, "open", false);
-            if (wantOpen && !root.keyboardOpen)
+            if (wantOpen && !root.keyboardOpen && !root.openRequested)
                 root.openKeyboard(true);
             else if (!wantOpen && root.keyboardOpen)
                 root.closeKeyboard();

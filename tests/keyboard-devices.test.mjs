@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import Devices from "../keyboard-devices.js";
+import { loadQmlJs } from "./qmljs.mjs";
+
+const Devices = loadQmlJs("keyboard-devices.js", [
+    "KEY_A",
+    "KEY_Z",
+    "parseDevices",
+    "parseWords",
+    "bitSet",
+    "isVirtual",
+    "hasTypingKeys",
+    "isPhysicalKeyboard",
+    "scanDevices"
+]);
 
 const FULL_KEY = "1000000000007 ff9f207ac14057ff febeffdfffefffff fffffffffffffffe";
 
@@ -88,6 +100,17 @@ test("a KEY bitmap without A/Z is not a typing keyboard", () => {
     const words = Devices.parseWords("3e000b00000000 0 0 0");
     assert.equal(Devices.bitSet(words, 30), false);
     assert.equal(Devices.bitSet(words, 44), false);
+});
+
+test("EV is parsed once and checked as a bitmask", () => {
+    // Regression: ev used to be parsed as hex twice, so EV=120013 never
+    // matched EV_KEY and every keyboard was rejected.
+    const withKey = Devices.parseDevices(block("Board", { ev: "120013" }))[0];
+    assert.equal(withKey.ev, 0x120013);
+    assert.equal(Devices.isPhysicalKeyboard(withKey), true);
+
+    const noKey = Devices.parseDevices(block("Board", { ev: "1" }))[0];
+    assert.equal(Devices.isPhysicalKeyboard(noKey), false);
 });
 
 test("parser handles a trailing block without a blank line", () => {

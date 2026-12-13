@@ -1,3 +1,5 @@
+.pragma library
+
 // Reading /proc/bus/input/devices.
 //
 // The goal is one question: is there a *real* keyboard attached right now?
@@ -37,11 +39,6 @@ function bitSet(words, bit) {
     return (parseInt(padded.slice(0, 8), 16) & (1 << (within - 32))) !== 0;
 }
 
-function bitHex(value, bit) {
-    var number = parseInt(String(value || "0"), 16);
-    return (number & bit) !== 0;
-}
-
 function parseDevices(text) {
     var devices = [];
     var current = null;
@@ -70,6 +67,7 @@ function parseDevices(text) {
         } else if (line.indexOf("H: Handlers=") === 0) {
             current.handlers = line.slice("H: Handlers=".length);
         } else if (line.indexOf("B: EV=") === 0) {
+            // Stored as the integer the hex string denotes; EV is a bitmask.
             current.ev = parseInt(line.slice("B: EV=".length), 16) || 0;
         } else if (line.indexOf("B: KEY=") === 0) {
             current.keyWords = parseWords(line.slice("B: KEY=".length));
@@ -91,7 +89,8 @@ function hasTypingKeys(device) {
 function isPhysicalKeyboard(device) {
     if (!device || isVirtual(device))
         return false;
-    if (!bitHex(device.ev, KEY_EV))
+    // ev is already an integer; do not re-parse it as hex.
+    if ((device.ev & KEY_EV) === 0)
         return false;
     return hasTypingKeys(device);
 }
@@ -108,15 +107,3 @@ function scanDevices(text) {
         keyboards: keyboards
     };
 }
-
-module.exports = {
-    KEY_A,
-    KEY_Z,
-    parseDevices,
-    parseWords,
-    bitSet,
-    isVirtual,
-    hasTypingKeys,
-    isPhysicalKeyboard,
-    scanDevices
-};
