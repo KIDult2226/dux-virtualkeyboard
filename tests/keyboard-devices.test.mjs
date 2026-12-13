@@ -16,12 +16,12 @@ const Devices = loadQmlJs("keyboard-devices.js", [
 
 const FULL_KEY = "1000000000007 ff9f207ac14057ff febeffdfffefffff fffffffffffffffe";
 
-function block(name, { phys = "", handlers = "kbd event3", ev = "120013", key = FULL_KEY } = {}) {
+function block(name, { phys = "", sysfs = "/devices/test/input/input99", handlers = "kbd event3", ev = "120013", key = FULL_KEY } = {}) {
     return [
         "I: Bus=0011 Vendor=0001 Product=0001 Version=ab83",
         `N: Name="${name}"`,
         `P: Phys=${phys}`,
-        "S: Sysfs=/devices/test/input/input99",
+        `S: Sysfs=${sysfs}`,
         "U: Uniq=",
         `H: Handlers=${handlers} `,
         "B: PROP=0",
@@ -48,6 +48,17 @@ test("a Bluetooth keyboard is counted", () => {
 test("a magnetic/USB keyboard is counted", () => {
     const text = block("Pogo Keyboard", { phys: "usb-0000:00:14.0-3/input0" });
     assert.equal(Devices.scanDevices(text).count, 1);
+});
+
+test("a detachable cover can go offline and reconnect without disappearing from procfs", () => {
+    const sysfs = "/devices/platform/serial1/serial1-0/input/input3";
+    const cover = block("Lenovo Yoga Tab Keyboard", { sysfs });
+    const offline = `/sys${sysfs}\n/sys/devices/platform/serial1/serial1-0/input/input4\n`;
+    assert.equal(Devices.scanDevices(offline + cover).count, 0);
+    assert.equal(Devices.scanDevices(cover).count, 1);
+    const external = block("Lenovo Yoga Tab Keyboard", { sysfs: "/devices/bluetooth/input/input30", handlers: "kbd event10" });
+    assert.deepEqual(Devices.scanDevices(offline + cover + "\n" + external).keyboards, ["Lenovo Yoga Tab Keyboard"]);
+    assert.equal(Devices.scanDevices(cover + "\n" + external).count, 2);
 });
 
 test("media-key blocks and buttons are not keyboards", () => {

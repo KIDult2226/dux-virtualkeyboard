@@ -8,7 +8,8 @@ import "keyboard-devices.js" as Devices
 // Initial state comes from /proc/bus/input/devices. Hotplug comes from
 // `udevadm monitor --udev --subsystem-match=input`, a blocking stream: no
 // polling, no timer walking /dev/input. Rescans are debounced so a keyboard
-// that enumerates several interfaces costs one read.
+// that enumerates several interfaces costs one read. A detachable cover can
+// instead report a switch; the compositor then requests the same rescan.
 Item {
     id: root
     visible: false
@@ -25,8 +26,11 @@ Item {
     function rescan() {
         if (root.stopping)
             return;
-        if (!scan.running)
-            scan.running = true;
+        if (scan.running) {
+            debounce.restart();
+            return;
+        }
+        scan.running = true;
     }
 
     Component.onCompleted: root.rescan()
@@ -42,7 +46,17 @@ Item {
     Process {
         id: scan
 
-        command: ["cat", "/proc/bus/input/devices"]
+        // lenovo-yoga-keyboard leaves its input nodes registered on detach.
+        // Prefix just those sysfs paths; neither names nor event numbers are
+        // unique across keyboards. No input device access or polling needed.
+        command: ["sh", "-c", `
+            for port in /sys/bus/serial/drivers/lenovo-yoga-keyboard/serial*; do
+                [ -r "$port/statistics" ] || continue
+                read -r power rest < "$port/statistics"
+                [ "$power" = powered=0 ] && readlink -f "$port"/input/input*
+            done
+            exec cat /proc/bus/input/devices
+        `]
         running: false
 
         stdout: StdioCollector {

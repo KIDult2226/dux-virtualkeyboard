@@ -41,10 +41,17 @@ function bitSet(words, bit) {
 
 function parseDevices(text) {
     var devices = [];
+    var detached = [];
     var current = null;
     var lines = String(text || "").split("\n");
     for (var i = 0; i < lines.length; i++) {
         var line = lines[i];
+        // The probe can prefix complete /sys paths for disconnected inputs.
+        // Match S: Sysfs exactly so an external keyboard still counts.
+        if (line.startsWith("/sys/devices/")) {
+            detached.push(line.slice(4));
+            continue;
+        }
         if (line.trim() === "") {
             if (current)
                 devices.push(current);
@@ -64,6 +71,8 @@ function parseDevices(text) {
             current.name = line.slice("N: Name=".length).replace(/^"|"$/g, "");
         } else if (line.indexOf("P: Phys=") === 0) {
             current.phys = line.slice("P: Phys=".length);
+        } else if (line.indexOf("S: Sysfs=") === 0) {
+            current.detached = detached.includes(line.slice("S: Sysfs=".length));
         } else if (line.indexOf("H: Handlers=") === 0) {
             current.handlers = line.slice("H: Handlers=".length);
         } else if (line.indexOf("B: EV=") === 0) {
@@ -87,7 +96,7 @@ function hasTypingKeys(device) {
 }
 
 function isPhysicalKeyboard(device) {
-    if (!device || isVirtual(device))
+    if (!device || device.detached || isVirtual(device))
         return false;
     // ev is already an integer; do not re-parse it as hex.
     if ((device.ev & KEY_EV) === 0)

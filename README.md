@@ -253,6 +253,21 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   opens for that same edit; a fresh activation can open it again. Hotplug is
   event-driven (`udevadm monitor`), never polled, and startup opens nothing.
 
+On a Lenovo Yoga Tab with the `lenovo-yoga-keyboard` driver, the keyboard
+node stays registered after detaching the cover. Add these bindings to niri
+to refresh the connection state on each edge:
+
+```kdl
+switch-events {
+    tablet-mode-on  { spawn "dms" "ipc" "call" "virtualKeyboard" "rescanKeyboards"; }
+    tablet-mode-off { spawn "dms" "ipc" "call" "virtualKeyboard" "rescanKeyboards"; }
+}
+```
+
+This does not change the desktop layout. A connected USB or Bluetooth
+keyboard still suppresses automatic opening. Check with
+`dms ipc call virtualKeyboard keyboardNames`.
+
 ## Development
 
 ```bash

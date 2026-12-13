@@ -269,6 +269,11 @@ PluginComponent {
             return keyboardBackend.adjustMode ? "ADJUST_ON" : "ADJUST_OFF";
         }
 
+        function rescanKeyboards(): string {
+            keyboardDevices.rescan();
+            return "RESCAN_REQUESTED";
+        }
+
         function physicalKeyboard(): string {
             if (!root.keyboardProbed)
                 return "UNKNOWN";
