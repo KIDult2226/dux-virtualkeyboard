@@ -46,14 +46,20 @@ Item {
     Process {
         id: scan
 
-        // lenovo-yoga-keyboard leaves its input nodes registered on detach.
-        // Prefix just those sysfs paths; neither names nor event numbers are
-        // unique across keyboards. No input device access or polling needed.
+        // Yoga leaves its input nodes registered. Only traffic from this
+        // attachment proves a keyboard is present; a passive case powers
+        // the same port. Older kernels can only report disconnection.
         command: ["sh", "-c", `
             for port in /sys/bus/serial/drivers/lenovo-yoga-keyboard/serial*; do
                 [ -r "$port/statistics" ] || continue
-                read -r power rest < "$port/statistics"
-                [ "$power" = powered=0 ] && readlink -f "$port"/input/input*
+                if [ -r "$port/keyboard_online" ]; then
+                    read -r online < "$port/keyboard_online"
+                    [ "$online" = 1 ] && continue
+                else
+                    read -r power rest < "$port/statistics"
+                    [ "$power" = powered=0 ] || continue
+                fi
+                readlink -f "$port"/input/input*
             done
             exec cat /proc/bus/input/devices
         `]
