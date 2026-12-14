@@ -26,12 +26,30 @@ StyledRect {
     readonly property bool isBackspace: keyData.label === "Backspace"
     readonly property bool isEnter: keyData.label === "Enter"
     readonly property bool latched: (isShiftKey && backend.shiftMode > 0) || (keytype === "modkey" && !isShiftKey && modToggled)
+    readonly property bool isLetter: /^[a-zA-Z]$/.test(keyData.label)
+    // Numbers/symbols carry a corner legend and type their symbol on a long
+    // press, the way Gboard's tablet number row does.
+    readonly property bool hasSymbol: !isLetter && !isShiftKey && !isBackspace && !isEnter && !isPageKey && !isTextKey && !!keyData.labelShift
+    readonly property bool deferredPress: hasSymbol
+    readonly property int motionMs: backend && backend.reduceMotion ? 0 : 95
 
     // Sticky modkeys (Ctrl/Alt) latch on the first tap and release on the
     // second, same as upstream's OskKey "modkey" branch.
     property bool modToggled: false
     property bool isPressed: false
     property int touchCount: 0
+    property bool symbolShifted: false
+
+    Timer {
+        id: symbolTimer
+
+        interval: 420
+        repeat: false
+        onTriggered: {
+            if (root.isPressed && root.deferredPress)
+                root.symbolShifted = true;
+        }
+    }
 
     readonly property real baseWidth: 45 * (backend ? Math.max(0.5, backend.keyWidthPercent / 100) : 1)
     readonly property real baseHeight: 45 * (backend ? Math.max(0.5, backend.keyHeightPercent / 100) : 1)
@@ -50,7 +68,19 @@ StyledRect {
     // DMS's own primary color at low alpha (same family as Theme.primaryHover),
     // so the keyboard reads as part of the theme instead of a flat grid of
     // grey blocks pasted over the blurred card.
-    color: isPressed ? Theme.primaryPressed : latched ? Theme.primarySelected : Theme.withAlpha(Theme.primary, 0.08)
+    color: isPressed ? Theme.primaryPressed : (latched || symbolShifted) ? Theme.primarySelected : Theme.withAlpha(Theme.primary, 0.08)
+    scale: isPressed ? 0.95 : 1
+    Behavior on color {
+        ColorAnimation {
+            duration: root.motionMs
+        }
+    }
+    Behavior on scale {
+        NumberAnimation {
+            duration: root.motionMs
+            easing.type: Easing.OutCubic
+        }
+    }
 
     // Material press ripple, held for as long as the key is down so a slow
     // press and a fast tap look different.
@@ -72,13 +102,12 @@ StyledRect {
     // Letters skip the corner label -- shift+letter is just the uppercase
     // form, obvious without a hint. Only symbol/number keys (whose shifted
     // character isn't guessable) get one.
-    readonly property bool isLetter: /^[a-zA-Z]$/.test(keyData.label)
     readonly property bool showsSecondaryLabel: !isBackspace && !isEnter && !isShiftKey && !isLetter && !isTextKey && !!keyData.labelShift
 
     StyledText {
         anchors.centerIn: parent
         visible: !root.isBackspace && !root.isEnter
-        text: root.isTextKey ? root.keyData.label : KeyShape.labelFor(root.keyData, root.backend ? root.backend.shiftMode : 0)
+        text: root.symbolShifted && root.hasSymbol ? root.keyData.labelShift : root.isTextKey ? root.keyData.label : KeyShape.labelFor(root.keyData, root.backend ? root.backend.shiftMode : 0)
         font.pixelSize: root.shape === "fn" ? Theme.fontSizeSmall : Theme.fontSizeMedium
         color: root.latched ? Theme.primary : Theme.surfaceText
     }
@@ -126,10 +155,17 @@ StyledRect {
         if (root.isEmpty || root.isPressed || !root.backend)
             return;
         root.isPressed = true;
+        root.symbolShifted = false;
         ripple.trigger(x, y, true);
         root.backend.haptic();
         if (root.isPageKey || root.isTextKey)
             return;
+        // Numbers and symbols decide between tap and long-press on release,
+        // so the unshifted key is not sent before the finger has settled.
+        if (root.deferredPress) {
+            symbolTimer.restart();
+            return;
+        }
         if (root.forcesShift)
             root.backend.press(42);
         root.backend.press(root.keycode);
@@ -141,7 +177,10 @@ StyledRect {
         if (!root.isPressed)
             return;
         root.isPressed = false;
+        symbolTimer.stop();
         ripple.release();
+        const shifted = root.symbolShifted;
+        root.symbolShifted = false;
         if (!root.backend)
             return;
         if (root.isPageKey) {
@@ -151,6 +190,25 @@ StyledRect {
         }
         if (root.isTextKey) {
             root.backend.commitText(root.keyData.text || root.keyData.label);
+            return;
+        }
+        if (shifted && root.hasSymbol) {
+            root.backend.commitText(root.keyData.labelShift);
+            if (root.backend.shiftMode === 1)
+                root.backend.releaseShiftKeys();
+            return;
+        }
+        if (root.deferredPress) {
+            // A short tap: the key was withheld at press time, send it now as
+            // a press/release pair that still honours the shift latch.
+            if (root.forcesShift)
+                root.backend.press(42);
+            root.backend.press(root.keycode);
+            root.backend.release(root.keycode);
+            if (root.forcesShift)
+                root.backend.release(42);
+            if (root.backend.shiftMode === 1)
+                root.backend.releaseShiftKeys();
             return;
         }
         if (root.keytype === "normal") {
@@ -185,8 +243,12 @@ StyledRect {
         if (!root.isPressed)
             return;
         root.isPressed = false;
+        symbolTimer.stop();
+        root.symbolShifted = false;
         ripple.stop();
         if (!root.backend || root.isPageKey || root.isTextKey)
+            return;
+        if (root.deferredPress)
             return;
         root.backend.release(root.keycode);
         if (root.forcesShift)

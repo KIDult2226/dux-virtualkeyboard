@@ -5,6 +5,11 @@ import { loadQmlJs, labels } from "./qmljs.mjs";
 const split = loadQmlJs("layout-split.js", [
     "leftRows",
     "rightRows",
+    "leftNumberRow",
+    "rightNumberRow",
+    "leftClusterRows",
+    "rightClusterRows",
+    "rowsFor",
     "bottomRow",
     "clampGapPercent",
     "gapFraction",
@@ -188,4 +193,40 @@ test("cluster widths never overlap the gap or go negative", () => {
         }
     }
     assert.deepEqual(split.geometry(0, 8, 0), { gap: 0, left: 0, right: 0 });
+});
+
+// --- Gboard-style tablet number row ----------------------------------------
+
+test("the left thumb cluster starts with 1-5 and their symbols", () => {
+    assert.deepEqual(split.leftNumberRow.map(k => k.label), ["1", "2", "3", "4", "5"]);
+    assert.deepEqual(split.leftNumberRow.map(k => k.labelShift), ["!", "@", "#", "$", "%"]);
+    assert.deepEqual(split.leftNumberRow.map(k => k.keycode), [2, 3, 4, 5, 6]);
+});
+
+test("the right thumb cluster starts with 6-0 and their symbols", () => {
+    assert.deepEqual(split.rightNumberRow.map(k => k.label), ["6", "7", "8", "9", "0"]);
+    assert.deepEqual(split.rightNumberRow.map(k => k.labelShift), ["^", "&", "*", "(", ")"]);
+    assert.deepEqual(split.rightNumberRow.map(k => k.keycode), [7, 8, 9, 10, 11]);
+});
+
+test("each rendered cluster has the number row above the letters", () => {
+    const left = split.rowsFor("left");
+    const right = split.rowsFor("right");
+    assert.equal(left.length, 4);
+    assert.equal(right.length, 4);
+    assert.equal(left[0], split.leftNumberRow);
+    assert.equal(right[0], split.rightNumberRow);
+    assert.deepEqual(left.slice(1), split.leftRows);
+    assert.deepEqual(right.slice(1), split.rightRows);
+});
+
+test("the two number rows cover the digits exactly once", () => {
+    const codes = split.leftNumberRow.concat(split.rightNumberRow).map(k => k.keycode);
+    assert.deepEqual(codes, [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert.equal(new Set(codes).size, 10);
+    for (const key of split.leftNumberRow.concat(split.rightNumberRow)) {
+        assert.equal(key.keytype, "normal");
+        assert.equal(key.shape, "normal");
+        assert.ok(key.labelShift.length > 0);
+    }
 });

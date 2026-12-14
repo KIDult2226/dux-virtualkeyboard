@@ -1,18 +1,23 @@
 import QtQuick
 
-// Keep one grab point inside the card. Moving the card (not its window)
-// updates the local position for the next mouse or touch event.
+// Move the card from a press anywhere on it. Deltas are taken in scene
+// coordinates: the item itself moves under the pointer, so local coordinates
+// would feed the movement back into the next event and jitter.
 MouseArea {
     id: root
 
     required property var moveTarget
-    property point grabPoint
+    property point lastScene: Qt.point(0, 0)
 
     anchors.fill: parent
     cursorShape: moveTarget ? Qt.SizeAllCursor : Qt.ArrowCursor
-    onPressed: mouse => root.grabPoint = Qt.point(mouse.x, mouse.y)
+
+    onPressed: mouse => root.lastScene = root.mapToItem(null, mouse.x, mouse.y)
     onPositionChanged: mouse => {
-        if (root.pressed && root.moveTarget)
-            root.moveTarget.moveBy(mouse.x - root.grabPoint.x, mouse.y - root.grabPoint.y);
+        if (!root.pressed || !root.moveTarget)
+            return;
+        const scene = root.mapToItem(null, mouse.x, mouse.y);
+        root.moveTarget.moveBy(scene.x - root.lastScene.x, scene.y - root.lastScene.y);
+        root.lastScene = scene;
     }
 }

@@ -4,10 +4,13 @@ A tablet-grade on-screen keyboard for
 [Dux Shell](https://github.com/duxlabs-dev/dux-shell), grown out of the
 [end-4](https://github.com/end-4)
 [dots-hyprland](https://github.com/end-4/dots-hyprland) keyboard: an IME
-candidate bar on top of the keys, a Gboard-style split thumb layout next to the
-classic full QWERTY, multi-touch rollover, press ripples and haptics. It docks
-to the bottom of the screen, types into whatever has focus, and pins out into a
-movable window when the docked position is in the way.
+candidate bar on top of the keys, a Gboard-style split thumb layout with a
+number row on each thumb next to the classic full QWERTY, multi-touch rollover,
+press ripples and haptics. It docks to the bottom of the screen above a
+persistent DMS dock, types into whatever has focus, and pins out into a movable
+window when the docked position is in the way — a large grip on the card moves
+it with touch, pen or mouse, and throwing that grip upwards detaches a docked
+keyboard.
 
 ![the docked keyboard](screenshots/docked.png)
 
@@ -42,19 +45,26 @@ it, delete entries, refresh. A handwriting strip collects strokes and exposes
 a `recognizer(payload, callback)` hook; when no recognizer is installed it says
 so explicitly instead of inventing text.
 
-In split mode the gap between the thumb clusters is draggable: horizontal drag
-moves the gap (widening one side, narrowing the other), vertical drag changes
-its width. The key-height slider scales the whole board. Both settings persist
-in the plugin's data and are also editable in the plugin settings page.
+In split mode each thumb cluster starts with its number row — left `1 2 3 4 5`
+(`! @ # $ %`), right `6 7 8 9 0` (`^ & * ( )`) — exactly like Gboard's tablet
+split. Tap types the digit; hold for 420 ms (or hold Shift) types the symbol.
+The gap between the thumb clusters is draggable: horizontal drag moves the gap
+(widening one side, narrowing the other), vertical drag changes its width. The
+key-height slider scales the whole board. Both settings persist in the plugin's
+data and are also editable in the plugin settings page.
 
-The docked keyboard reserves the bottom of the screen through its layer
-surface's `exclusiveZone`, so niri shrinks the tiled area instead of letting
-the keyboard cover the focused input line. The floating variant keeps
+The docked keyboard sits **above** a persistent DMS dock and reserves the
+bottom of the screen through its layer surface's `exclusiveZone`, so niri
+shrinks the tiled area instead of letting the keyboard cover the focused input
+line. The dock's own reservation is folded into that one zone (`iconSize +
+spacing * 2 + margin` for a permanent dock); an auto-hidden dock adds nothing,
+so there is never a second empty strip. The floating variant keeps
 `exclusiveZone` at 0 and stays an overlay.
 Enable **Dock on automatic open** (`dockOnAutoShow`) to reserve space for
 the editor even if you normally use a floating keyboard. The pin button
 still works during editing. Automatic docking does not change where the
-next manually opened keyboard appears.
+next manually opened keyboard appears; the grip detaches an automatic dock
+just as it does a manual one.
 
 ## How it types
 
@@ -196,9 +206,19 @@ The two buttons on the left edge of the card are **pin** and **hide**:
 | pin | swap between docked at the bottom and a floating window |
 | hide | close the keyboard (`Escape` does the same while docked with ydotool) |
 
-Drag the padding around the floating keyboard to move it on the focused
-display. In adjustment mode you can also drag inside the frame. The panel
-is a non-focusing layer surface, not a tiled application window.
+Use the wide grip at the top of the card to move a floating keyboard with
+touch, pen or mouse; it is a real drag handler (not a synthesized mouse click),
+the whole surface accepts input while the grip is held, and the card is
+clamped to the screen on rotation and after a split/full size change. Release
+near an edge to snap to it. On the docked card the same grip detaches it: drag
+up past 36 px and it becomes a floating card at the finger. In adjustment mode
+you can also drag inside the frame. The panel is a non-focusing layer surface,
+not a tiled application window.
+
+Keys start their press colour/ripple on touch-down and spring back on release;
+show/hide, layout/split switches and the adjust overlay use short real
+intermediate frames. Turning off **Animations** (or DMS's global reduce-motion
+setting) makes them immediate without changing behaviour.
 
 When the shell's IME service is available, the candidate bar adds:
 
@@ -220,7 +240,7 @@ All toolbar targets are at least 40 px.
 | mode | rows |
 | --- | --- |
 | full | the original six-row US QWERTY from [`layout-us.js`](layout-us.js) |
-| split | left `qwert` / `asdfg` / `Shift zxcv`, right `yuiop` / `ghjkl` / `vbnm Backspace`, plus a bottom row with `?123`, comma, two symmetric space halves, period and enter |
+| split | left `1 2 3 4 5` / `qwert` / `asdfg` / `Shift zxcv`, right `6 7 8 9 0` / `yuiop` / `ghjkl` / `vbnm Backspace`, plus a bottom row with `?123`, comma, two symmetric space halves, period and enter |
 
 The split layout duplicates `g` and `v` on both sides of the gap — that is the
 reference tablet layout: either thumb reaches them without crossing the
@@ -238,6 +258,7 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 | Dock on automatic open | off | start each automatic open at the bottom without changing the manual mode |
 | Layout | Full QWERTY | full or split thumb layout |
 | Split centre gap | 8 % | width of the gap between the thumb clusters |
+| Animations | on | key press/rebound, show/hide and layout transitions; off (or DMS reduce-motion) makes them immediate |
 | Haptic feedback | on | pulse the vibrator on key press |
 | Haptic strength | 50 % | pulse length on devices with a sysfs vibrator |
 
@@ -262,6 +283,23 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   keyboard. Closing it by hand during an edit suppresses further automatic
   opens for that same edit; a fresh activation can open it again. Hotplug is
   event-driven (`udevadm monitor`), never polled, and startup opens nothing.
+- Dux also offers `NiriService.textInputRetapped()` (no arguments) when the
+  same text field is tapped again with a real touch or primary click. The
+  plugin consumes it through a `Connections` with `ignoreUnknownSignals`, so
+  an older shell simply does not emit it. A retap clears the manual dismissal
+  for that edit and runs the normal automatic gate again — this is how a
+  keyboard closed by hand reopens on the next tap without faking a focus
+  bounce, and it is distinct from Fcitx5's empty-preedit echo, which only
+  cancels a pending open.
+- The tablet reference configuration this layout is tuned for: 1536×1024
+  logical @2.5, `pinnedOnStartup=true`, `dockOnAutoShow=true`,
+  `layoutMode=split`, `gapPercent=17`, `splitOffsetPercent=-6`,
+  `keyWidthPercent=116`, `keyHeightPercent=115`, with a permanent compact
+  bottom dock (`iconSize=32`, `spacing=6`). Automatic opens dock above that
+  dock; the grip detaches them with one upward drag.
+- Design research (Denial/Denial Mobile, Gboard, iPadOS) and the checkpoints
+  used for this round are recorded in
+  [`docs/tablet-keyboard-notes.md`](docs/tablet-keyboard-notes.md).
 
 On a Lenovo Yoga Tab with the `lenovo-yoga-keyboard` driver, the keyboard
 node stays registered after detaching the cover. Add these bindings to niri
@@ -281,8 +319,9 @@ keyboard still suppresses automatic opening. Check with
 ## Development
 
 ```bash
-node --test tests/*.test.mjs   # pure-JS layout, paging, backend, haptics tests
+node --test tests/*.test.mjs   # pure-JS layout, paging, backend, haptics, gate, drag geometry tests
 tests/lint-qml.sh              # qmllint against the shell's import paths
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -platform offscreen -input tests/tst_draghandle.qml
 ```
 
 The QML suites still run under `qmltestrunner`:
@@ -291,6 +330,12 @@ The QML suites still run under `qmltestrunner`:
 qmltestrunner -input tests/tst_keyshape.qml
 qmltestrunner -input tests/tst_layout_us.qml
 ```
+
+Synthetic mouse events are not delivered by the offscreen/minimal Qt
+platforms, so `tst_draghandle.qml` drives the same `beginAt`/`updateAt`/
+`endDrag` bookkeeping that both input paths call; actual finger delivery is
+verified on the tablet. Real surface/layer-shell behaviour (dock inset, mask,
+rotation) needs a compositor and is checked by the owner.
 
 `tests/lint-qml.sh` defaults to the local shell checkout
 (`~/.config/aur-local/dux-shell-local/dux-work/quickshell`) and takes a

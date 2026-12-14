@@ -12,6 +12,7 @@ const Gate = loadQmlJs("show-gate.js", [
     "closed",
     "noteOpened",
     "textInputActiveChanged",
+    "retapped",
     "setKeyboardState"
 ]);
 
@@ -265,4 +266,64 @@ test("connecting a keyboard closes a text-input-opened board", () => {
     assert.equal(Gate.setKeyboardState(s, true, 1).action, "close");
     assert.equal(s.open, false);
 });
+
+// --- retap of the same text field ------------------------------------------
+
+test("retapping the same field reopens after a manual close", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualClose(s);
+    assert.equal(s.open, false);
+    // Fcitx's echo does not reopen it.
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "");
+    assert.equal(Gate.hideSignal(s).action, "");
+    assert.equal(s.open, false);
+    // The real retap does.
+    const retap = Gate.retapped(s);
+    assert.equal(retap.action, "open");
+    assert.equal(retap.manual, false);
+    assert.equal(s.open, true);
+});
+
+test("retap does not act while the board is already open", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    assert.equal(Gate.retapped(s).action, "");
+    assert.equal(s.open, true);
+});
+
+test("retap still respects a physical keyboard and the setting", () => {
+    const withKeyboard = fresh();
+    Gate.setKeyboardState(withKeyboard, true, 1);
+    Gate.textInputActiveChanged(withKeyboard, true);
+    Gate.requestManualClose(withKeyboard);
+    assert.equal(Gate.retapped(withKeyboard).action, "");
+    assert.equal(withKeyboard.open, false);
+
+    const disabled = fresh(false);
+    Gate.setKeyboardState(disabled, true, 0);
+    Gate.textInputActiveChanged(disabled, true);
+    Gate.requestManualClose(disabled);
+    assert.equal(Gate.retapped(disabled).action, "");
+    assert.equal(disabled.open, false);
+});
+
+test("retap waits for the first probe instead of guessing", () => {
+    const s = fresh();
+    Gate.textInputActiveChanged(s, true);
+    Gate.requestManualClose(s);
+    assert.equal(Gate.retapped(s).action, "");
+    assert.equal(s.pending, true);
+    assert.equal(Gate.setKeyboardState(s, true, 0).action, "open");
+});
+
+test("retap works without the new text-input signal (old shell)", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    assert.equal(Gate.retapped(s).action, "open");
+    assert.equal(s.open, true);
+});
+
 

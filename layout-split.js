@@ -57,6 +57,39 @@ var rightRows = [
     ]
 ];
 
+// Gboard's tablet split has a number row on both thumb clusters: 1-5 on the
+// left, 6-0 on the right, each with its symbol in the corner (long press or
+// Shift types it). The digits use the evdev number keycodes.
+function digitKey(label, symbol, keycode) {
+    return {
+        keytype: "normal",
+        label: label,
+        labelShift: symbol,
+        shape: "normal",
+        keycode: keycode
+    };
+}
+
+var leftNumberRow = [
+    digitKey("1", "!", 2),
+    digitKey("2", "@", 3),
+    digitKey("3", "#", 4),
+    digitKey("4", "$", 5),
+    digitKey("5", "%", 6)
+];
+
+var rightNumberRow = [
+    digitKey("6", "^", 7),
+    digitKey("7", "&", 8),
+    digitKey("8", "*", 9),
+    digitKey("9", "(", 10),
+    digitKey("0", ")", 11)
+];
+
+// The rows actually rendered by each cluster, numbers first.
+var leftClusterRows = [leftNumberRow].concat(leftRows);
+var rightClusterRows = [rightNumberRow].concat(rightRows);
+
 // One full-width row under both clusters: page switch, comma, the two
 // symmetric space halves, period, enter/search.
 var bottomRow = [
@@ -129,5 +162,5 @@ function normalizeLayoutMode(value) {
 }
 
 function rowsFor(cluster) {
-    return cluster === "right" ? rightRows : leftRows;
+    return cluster === "right" ? rightClusterRows : leftClusterRows;
 }

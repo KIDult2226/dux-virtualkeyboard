@@ -100,6 +100,13 @@ PluginSettings {
     }
 
     ToggleSetting {
+        settingKey: "animations"
+        label: "按键与开关动画"
+        description: "开启后按键有即时按压回弹与变色，键盘显隐、布局/分离切换有真实的中间帧过渡；关闭或 DMS 全局“减少动态效果”开启时立即完成（减弱动画）。"
+        defaultValue: true
+    }
+
+    ToggleSetting {
         settingKey: "haptics"
         label: "触感反馈"
         description: "按下按键时触发平板线性马达。没有马达的硬件上会静默跳过，不会报错。"

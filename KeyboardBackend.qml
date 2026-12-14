@@ -1,4 +1,5 @@
 import QtQuick
+import qs.Common
 import qs.Services
 import "keyboard-backend.js" as Backend
 import "keyboard-pages.js" as Pages
@@ -52,6 +53,9 @@ Item {
 
     property bool hapticsEnabled: true
     property int hapticsStrength: 50
+    // Real intermediate frames unless the user asks for reduced motion.
+    property bool animationsEnabled: true
+    readonly property bool reduceMotion: !root.animationsEnabled || Theme.reduceMotion
 
     readonly property string pageLabel: Pages.switchLabel(page)
     readonly property string backendLabel: Backend.describe(backendKind)
@@ -205,6 +209,7 @@ Item {
         root.keyWidthPercent = Backend.clampKeyWidthPercent(pluginService.loadPluginData(pluginId, "keyWidthPercent", Backend.KEY_WIDTH_DEFAULT_PERCENT));
         root.hapticsEnabled = pluginService.loadPluginData(pluginId, "haptics", true) !== false;
         root.hapticsStrength = Number(pluginService.loadPluginData(pluginId, "hapticsStrength", 50));
+        root.animationsEnabled = pluginService.loadPluginData(pluginId, "animations", true) !== false;
         applyingSettings = false;
         settingsLoaded = true;
     }
@@ -227,6 +232,7 @@ Item {
     onKeyWidthPercentChanged: root.persist("keyWidthPercent", root.keyWidthPercent)
     onHapticsEnabledChanged: root.persist("haptics", root.hapticsEnabled)
     onHapticsStrengthChanged: root.persist("hapticsStrength", root.hapticsStrength)
+    onAnimationsEnabledChanged: root.persist("animations", root.animationsEnabled)
 
     onPluginServiceChanged: root.loadSettings()
     Component.onCompleted: Qt.callLater(root.loadSettings)

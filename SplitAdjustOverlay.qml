@@ -26,8 +26,21 @@ Item {
     property real gapWidth: 0
     property bool singleArea: false
 
-    visible: !!root.backend && root.backend.adjustMode
+    visible: root.opacity > 0.01
+    opacity: (!!root.backend && root.backend.adjustMode) ? 1 : 0
+    scale: 0.97 + 0.03 * root.opacity
+    transformOrigin: Item.Center
+    enabled: root.opacity > 0.5
     z: 200
+
+    readonly property int motionMs: root.backend && root.backend.reduceMotion ? 0 : 120
+
+    Behavior on opacity {
+        NumberAnimation {
+            duration: root.motionMs
+            easing.type: Easing.OutCubic
+        }
+    }
 
     readonly property real handleSize: 20
     readonly property real handleHit: 36
@@ -169,14 +182,12 @@ Item {
                 }
                 preventStealing: true
 
-                property real startX: 0
-                property real startY: 0
+                property point startScene: Qt.point(0, 0)
                 property int startKeyWidth: 100
                 property int startKeyHeight: 100
 
                 onPressed: mouse => {
-                    startX = mouse.x;
-                    startY = mouse.y;
+                    startScene = mapToItem(null, mouse.x, mouse.y);
                     if (!root.backend)
                         return;
                     startKeyWidth = root.backend.keyWidthPercent;
@@ -185,8 +196,9 @@ Item {
                 onPositionChanged: mouse => {
                     if (!pressed || !root.backend)
                         return;
-                    const dx = mouse.x - startX;
-                    const dy = mouse.y - startY;
+                    const scene = mapToItem(null, mouse.x, mouse.y);
+                    const dx = scene.x - startScene.x;
+                    const dy = scene.y - startScene.y;
                     if (modelData.dirX !== 0)
                         root.scaleKeyWidth(startKeyWidth, dx * modelData.dirX);
                     if (modelData.dirY !== 0)
@@ -215,19 +227,20 @@ Item {
             cursorShape: Qt.SizeHorCursor
             preventStealing: true
 
-            property real startX: 0
+            property point startScene: Qt.point(0, 0)
             property real startLeft: 0
             property real startRight: 0
 
             onPressed: mouse => {
-                startX = mouse.x;
+                startScene = mapToItem(null, mouse.x, mouse.y);
                 startLeft = root.leftWidth;
                 startRight = root.rightWidth;
             }
             onPositionChanged: mouse => {
                 if (!pressed)
                     return;
-                root.applyClusterWidths(startLeft + (mouse.x - startX), startRight);
+                const scene = mapToItem(null, mouse.x, mouse.y);
+                root.applyClusterWidths(startLeft + (scene.x - startScene.x), startRight);
             }
         }
     }
@@ -250,19 +263,20 @@ Item {
             cursorShape: Qt.SizeHorCursor
             preventStealing: true
 
-            property real startX: 0
+            property point startScene: Qt.point(0, 0)
             property real startLeft: 0
             property real startRight: 0
 
             onPressed: mouse => {
-                startX = mouse.x;
+                startScene = mapToItem(null, mouse.x, mouse.y);
                 startLeft = root.leftWidth;
                 startRight = root.rightWidth;
             }
             onPositionChanged: mouse => {
                 if (!pressed)
                     return;
-                root.applyClusterWidths(startLeft, startRight - (mouse.x - startX));
+                const scene = mapToItem(null, mouse.x, mouse.y);
+                root.applyClusterWidths(startLeft, startRight - (scene.x - startScene.x));
             }
         }
     }
@@ -293,14 +307,12 @@ Item {
             cursorShape: Qt.SizeAllCursor
             preventStealing: true
 
-            property real startX: 0
-            property real startY: 0
+            property point startScene: Qt.point(0, 0)
             property int startGap: 0
             property int startOffset: 0
 
             onPressed: mouse => {
-                startX = mouse.x;
-                startY = mouse.y;
+                startScene = mapToItem(null, mouse.x, mouse.y);
                 if (!root.backend)
                     return;
                 startGap = root.backend.gapPercent;
@@ -309,8 +321,9 @@ Item {
             onPositionChanged: mouse => {
                 if (!pressed || !root.backend)
                     return;
-                const dx = mouse.x - startX;
-                const dy = mouse.y - startY;
+                const scene = mapToItem(null, mouse.x, mouse.y);
+                const dx = scene.x - startScene.x;
+                const dy = scene.y - startScene.y;
                 if (Math.abs(dx) >= Math.abs(dy))
                     root.backend.splitOffsetPercent = SplitLayout.clampOffsetPercent(startOffset + dx / Math.max(1, root.boardWidth) * 100);
                 else

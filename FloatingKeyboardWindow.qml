@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Services
+import "drag-geometry.js" as DragGeometry
 
 // A layer surface rather than a FloatingWindow: an xdg toplevel takes keyboard
 // focus when it appears, and then the virtual-keyboard keys this surface
@@ -12,11 +13,22 @@ PanelWindow {
 
     required property var backend
     property bool keyboardVisible: false
+    // Global logical point the card was detached from (or -1,-1).
+    property point seedPoint: Qt.point(-1, -1)
 
     signal keyboardClosed
     // Pin clicked while floating: hand back to the daemon to close this
     // window and reopen the docked PanelWindow variant.
     signal unpinRequested
+
+    readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
+    readonly property int showMs: root.reduceMotion ? 0 : 150
+    readonly property int hideMs: root.reduceMotion ? 0 : 110
+    property real revealProgress: 0
+    property bool closing: false
+    // While a finger holds the grip the whole surface accepts input, so the
+    // pointer can leave the card without the motion stream being cut off.
+    property bool dragging: false
 
     readonly property int maxLeft: Math.max(0, width - card.width)
     readonly property int maxTop: Math.max(0, height - card.height)
@@ -24,39 +36,132 @@ PanelWindow {
     readonly property int initialTop: Math.max(0, maxTop - 80)
     property real offsetX: 0
     property real offsetY: 0
+    property bool seedPending: false
+
+    function beginDrag() {
+        root.dragging = true;
+    }
+
+    function endDrag() {
+        root.dragging = false;
+        root.finishDrag();
+    }
 
     function moveBy(dx, dy) {
-        // Start from the clamped position so dragging back from an edge
-        // never has to undo an accumulated off-screen offset.
-        offsetX = Math.max(0, Math.min(maxLeft, card.x + dx)) - initialLeft;
-        offsetY = Math.max(0, Math.min(maxTop, card.y + dy)) - initialTop;
+        const next = DragGeometry.clampPosition(card.x + dx, card.y + dy, card.width, card.height, root.width, root.height);
+        root.offsetX = next.x - root.initialLeft;
+        root.offsetY = next.y - root.initialTop;
+    }
+
+    function finishDrag() {
+        const snapped = DragGeometry.snapToEdges(card.x, card.y, card.width, card.height, root.width, root.height, 24);
+        root.offsetX = snapped.x - root.initialLeft;
+        root.offsetY = snapped.y - root.initialTop;
+    }
+
+    // Rotation, split/full and the number row all change the usable area.
+    function reclamp() {
+        const next = DragGeometry.clampPosition(card.x, card.y, card.width, card.height, root.width, root.height);
+        root.offsetX = next.x - root.initialLeft;
+        root.offsetY = next.y - root.initialTop;
+    }
+
+    function applySeedIfReady() {
+        if (!root.seedPending || card.width <= 0 || root.seedPoint.x < 0 || root.seedPoint.y < 0)
+            return;
+        root.seedPending = false;
+        // The seed is in global logical coordinates; the card lives in the
+        // panel's screen-local space.
+        const screenX = root.screen && root.screen.x !== undefined ? root.screen.x : 0;
+        const screenY = root.screen && root.screen.y !== undefined ? root.screen.y : 0;
+        const seeded = DragGeometry.seededPosition(root.seedPoint.x - screenX, root.seedPoint.y - screenY,
+                                                   card.width, card.height, root.width, root.height, 22);
+        root.offsetX = seeded.x - root.initialLeft;
+        root.offsetY = seeded.y - root.initialTop;
     }
 
     function show() {
         const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
         if (target)
             root.screen = target;
-        keyboardVisible = true;
+        if (root.keyboardVisible && !root.closing)
+            return;
+        root.closing = false;
+        root.keyboardVisible = true;
+        reveal.stop();
+        reveal.from = root.revealProgress;
+        reveal.to = 1;
+        reveal.duration = root.showMs;
+        reveal.start();
+        if (root.seedPoint.x >= 0 && root.seedPoint.y >= 0) {
+            root.seedPending = true;
+            root.applySeedIfReady();
+        }
     }
 
     function hide() {
-        if (!keyboardVisible)
+        if (!root.keyboardVisible || root.closing)
             return;
-        keyboardVisible = false;
-        keyboardClosed();
+        root.closing = true;
+        reveal.stop();
+        reveal.from = root.revealProgress;
+        reveal.to = 0;
+        reveal.duration = root.hideMs;
+        reveal.start();
+    }
+
+    NumberAnimation {
+        id: reveal
+
+        target: root
+        property: "revealProgress"
+        easing.type: Easing.OutCubic
+
+        onFinished: {
+            if (!root.closing)
+                return;
+            root.closing = false;
+            root.keyboardVisible = false;
+            root.keyboardClosed();
+        }
+    }
+
+    onMaxLeftChanged: root.reclamp()
+    onMaxTopChanged: root.reclamp()
+    onWidthChanged: {
+        root.reclamp();
+        root.applySeedIfReady();
+    }
+    onHeightChanged: {
+        root.reclamp();
+        root.applySeedIfReady();
     }
 
     visible: keyboardVisible
     color: "transparent"
     // Keep the grab in one coordinate space, even when the pointer outruns
-    // the card. Only the card receives input; the rest passes through.
+    // the card. Pass-through is preserved: only the card is input-active
+    // unless a drag is actually in progress.
     anchors {
         top: true
         left: true
         right: true
         bottom: true
     }
-    mask: Region { item: card }
+    Region {
+        id: cardMask
+
+        item: card
+    }
+    Region {
+        id: fullMask
+
+        x: 0
+        y: 0
+        width: root.width
+        height: root.height
+    }
+    mask: root.dragging ? fullMask : cardMask
     implicitWidth: card.width
     implicitHeight: card.height
     exclusiveZone: 0
@@ -74,6 +179,9 @@ PanelWindow {
 
         x: Math.max(0, Math.min(root.maxLeft, root.initialLeft + root.offsetX))
         y: Math.max(0, Math.min(root.maxTop, root.initialTop + root.offsetY))
+        opacity: root.revealProgress
+        scale: 0.96 + 0.04 * root.revealProgress
+        transformOrigin: Item.Center
         backend: root.backend
         pinned: true
         targetWindow: root

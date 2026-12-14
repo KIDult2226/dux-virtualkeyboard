@@ -15,6 +15,9 @@ PluginComponent {
     readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", false) : false
     property bool pinned: pinnedOnStartup
     property bool openRequested: false
+    // Global logical point of a docked-grip detach, consumed once by the
+    // floating window when it appears. (-1,-1) means "center as usual".
+    property point floatingSeed: Qt.point(-1, -1)
 
     // Typed views onto the LazyLoader payloads: `item` is a plain QObject, so
     // these casts are what let show()/hide()/keyboardVisible type-check.
@@ -60,6 +63,23 @@ PluginComponent {
         function onTextInputActiveChanged(active) {
             root.applyGate(ShowGate.textInputActiveChanged(root.showGate, active));
         }
+
+        // The user tapped the same text field again. This is distinct from
+        // Fcitx's empty-preedit echo: it clears a manual dismissal and goes
+        // back through the normal gate, so a closed board can reopen for the
+        // same edit without a focus bounce.
+        function onTextInputRetapped() {
+            root.applyGate(ShowGate.retapped(root.showGate));
+        }
+    }
+
+    function detachToFloat(x, y) {
+        root.floatingSeed = Qt.point(x, y);
+        root.pinned = true;
+        if (root.keyboardOpen)
+            Qt.callLater(root.switchWindowMode);
+        else
+            root.openKeyboardNow(true);
     }
 
     function applyGate(gateResult) {
@@ -67,8 +87,16 @@ PluginComponent {
             return;
         if (gateResult.action === "open") {
             // A second open can claim a visible board, not add another surface.
-            if (root.openRequested)
+            // A board that is playing its hide animation is revived in place:
+            // a retap right after a manual close must not be swallowed by the
+            // short exit transition.
+            if (root.openRequested) {
+                if (root.dockedWindow?.closing)
+                    root.dockedWindow.show();
+                else if (root.floatingWindow?.closing)
+                    root.floatingWindow.show();
                 return;
+            }
             const dock = !gateResult.manual && root.pluginService?.loadPluginData(root.pluginId, "dockOnAutoShow", false);
             root.openKeyboardNow(root.pinned && !dock);
         } else if (gateResult.action === "close") {
@@ -142,6 +170,7 @@ PluginComponent {
                 root.pinned = true;
                 Qt.callLater(root.switchWindowMode);
             }
+            onDetachRequested: (x, y) => root.detachToFloat(x, y)
             onKeyboardClosed: root.finishClose()
         }
     }
@@ -154,6 +183,7 @@ PluginComponent {
 
         FloatingKeyboardWindow {
             backend: keyboardBackend
+            seedPoint: root.floatingSeed
             onUnpinRequested: {
                 root.pinned = false;
                 Qt.callLater(root.switchWindowMode);

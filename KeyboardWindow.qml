@@ -14,6 +14,8 @@ PanelWindow {
     signal keyboardClosed
     // The daemon swaps the docked and floating layer surfaces.
     signal pinRequested
+    // The grip was thrown upwards: hand the card to the floating surface.
+    signal detachRequested(real x, real y)
 
     // With the Wayland virtual keyboard the keys are injected into the seat,
     // so this surface must NOT take keyboard focus -- it would swallow the
@@ -21,18 +23,76 @@ PanelWindow {
     // (Escape closes the keyboard there).
     readonly property bool usesVirtualKeyboard: !!backend && backend.usesVirtualKeyboard
 
+    readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
+    readonly property int showMs: root.reduceMotion ? 0 : 150
+    readonly property int hideMs: root.reduceMotion ? 0 : 110
+    property real revealProgress: 0
+    property bool closing: false
+
+    // A persistent DMS dock occupies the bottom strip. Sit above it and
+    // include it in the reserved zone once, so the app loses exactly the
+    // keyboard plus the dock -- never a double gap. An auto-hidden dock has
+    // no reservation and therefore adds nothing.
+    readonly property real dockInset: {
+        if (!root.keyboardVisible || !root.screen)
+            return 0;
+        if (typeof SettingsData === "undefined" || !SettingsData.dockReservationForEdge)
+            return 0;
+        return Math.max(0, SettingsData.dockReservationForEdge(root.screen, "bottom"));
+    }
+
+    function globalX(sceneX) {
+        return (root.screen && root.screen.x !== undefined ? root.screen.x : 0) + sceneX;
+    }
+
+    // The surface is bottom-anchored and full-width: its top is the screen
+    // bottom minus its height, which already includes the dock inset.
+    function globalY(sceneY) {
+        const screenY = root.screen && root.screen.y !== undefined ? root.screen.y : 0;
+        const screenH = root.screen ? root.screen.height : 0;
+        return screenY + screenH - root.height + sceneY;
+    }
+
     function show() {
         const target = CompositorService.getFocusedScreen();
         if (target)
             root.screen = target;
-        keyboardVisible = true;
+        if (root.keyboardVisible && !root.closing)
+            return;
+        root.closing = false;
+        root.keyboardVisible = true;
+        reveal.stop();
+        reveal.from = root.revealProgress;
+        reveal.to = 1;
+        reveal.duration = root.showMs;
+        reveal.start();
     }
 
     function hide() {
-        if (!keyboardVisible)
+        if (!root.keyboardVisible || root.closing)
             return;
-        keyboardVisible = false;
-        keyboardClosed();
+        root.closing = true;
+        reveal.stop();
+        reveal.from = root.revealProgress;
+        reveal.to = 0;
+        reveal.duration = root.hideMs;
+        reveal.start();
+    }
+
+    NumberAnimation {
+        id: reveal
+
+        target: root
+        property: "revealProgress"
+        easing.type: Easing.OutCubic
+
+        onFinished: {
+            if (!root.closing)
+                return;
+            root.closing = false;
+            root.keyboardVisible = false;
+            root.keyboardClosed();
+        }
     }
 
     visible: keyboardVisible
@@ -51,7 +111,7 @@ PanelWindow {
     exclusiveZone: root.keyboardVisible ? root.implicitHeight : 0
     // Both edges are anchored. The card fits this panel, never the reverse.
     implicitWidth: root.screen ? root.screen.width : 0
-    implicitHeight: card.height + Theme.spacingL * 2
+    implicitHeight: card.height + Theme.spacingL * 2 + root.dockInset
 
     WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -70,6 +130,7 @@ PanelWindow {
 
     WindowBlur {
         targetWindow: root
+        opacity: root.revealProgress
 
         blurX: card.x
         blurY: card.y
@@ -89,12 +150,14 @@ PanelWindow {
 
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: Theme.spacingL
+            anchors.bottomMargin: Theme.spacingL + root.dockInset + Math.round((1 - root.revealProgress) * 24)
+            opacity: root.revealProgress
             backend: root.backend
             pinned: false
             availableWidth: Math.max(0, root.width - Theme.spacingL * 2)
             onPinClicked: root.pinRequested()
             onHideClicked: root.hide()
+            onDetachRequested: (sceneX, sceneY) => root.detachRequested(root.globalX(sceneX), root.globalY(sceneY))
         }
     }
 }

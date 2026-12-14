@@ -93,6 +93,18 @@ function hideSignal(state) {
     return result("");
 }
 
+// Dux emits this when the same text field is tapped again while it is still
+// the active edit (and only for a real touch/primary tap). It is not Fcitx's
+// echo: it may lift a manual dismissal for this edit and re-run the normal
+// automatic gate.
+function retapped(state) {
+    if (state.open)
+        return result("");
+    state.textInputDismissed = false;
+    state.pending = false;
+    return requestAuto(state);
+}
+
 // The window closed by itself (its own hide button, a loader swap, ...).
 function closed(state) {
     const wasOpen = state.open;

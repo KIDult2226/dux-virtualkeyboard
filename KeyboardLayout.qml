@@ -39,8 +39,59 @@ ColumnLayout {
     readonly property real splitGap: root.splitGeometry.gap
     readonly property real leftClusterWidth: root.splitGeometry.left
     readonly property real rightClusterWidth: root.splitGeometry.right
+    readonly property int motionMs: root.backend && root.backend.reduceMotion ? 0 : 120
+    property real contentOpacity: 1
+    property real contentScale: 1
+
+    function playTransition() {
+        if (root.motionMs === 0) {
+            root.contentOpacity = 1;
+            root.contentScale = 1;
+            return;
+        }
+        fade.restart();
+        pop.restart();
+    }
+
+    NumberAnimation {
+        id: fade
+
+        target: root
+        property: "contentOpacity"
+        from: 0.55
+        to: 1
+        duration: root.motionMs
+        easing.type: Easing.OutCubic
+    }
+
+    NumberAnimation {
+        id: pop
+
+        target: root
+        property: "contentScale"
+        from: 0.985
+        to: 1
+        duration: root.motionMs
+        easing.type: Easing.OutCubic
+    }
+
+    Connections {
+        target: root.backend
+        enabled: root.backend !== null
+
+        function onLayoutModeChanged() {
+            root.playTransition();
+        }
+
+        function onPageChanged() {
+            root.playTransition();
+        }
+    }
 
     spacing: root.keySpacing
+    opacity: root.contentOpacity
+    scale: root.contentScale
+    transformOrigin: Item.Top
 
     ColumnLayout {
         visible: root.page === "letters" && root.layoutMode === "full"
@@ -83,7 +134,7 @@ ColumnLayout {
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: root.leftClusterWidth
-                rows: LayoutSplit.leftRows
+                rows: LayoutSplit.rowsFor("left")
                 backend: root.backend
                 keySpacing: root.keySpacing
             }
@@ -118,22 +169,21 @@ ColumnLayout {
                     acceptedButtons: Qt.LeftButton
                     preventStealing: true
 
-                    property real startX: 0
-                    property real startY: 0
+                    property point startScene: Qt.point(0, 0)
                     property int startGap: 0
                     property int startOffset: 0
 
                     onPressed: mouse => {
-                        startX = mouse.x;
-                        startY = mouse.y;
+                        startScene = mapToItem(null, mouse.x, mouse.y);
                         startGap = root.backend ? root.backend.gapPercent : root.gapPercent;
                         startOffset = root.backend ? root.backend.splitOffsetPercent : root.splitOffsetPercent;
                     }
                     onPositionChanged: mouse => {
                         if (!root.backend)
                             return;
-                        const dx = mouse.x - startX;
-                        const dy = mouse.y - startY;
+                        const scene = mapToItem(null, mouse.x, mouse.y);
+                        const dx = scene.x - startScene.x;
+                        const dy = scene.y - startScene.y;
                         if (Math.abs(dx) + Math.abs(dy) < 6)
                             return;
                         if (Math.abs(dx) >= Math.abs(dy)) {
@@ -151,7 +201,7 @@ ColumnLayout {
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: root.rightClusterWidth
-                rows: LayoutSplit.rightRows
+                rows: LayoutSplit.rowsFor("right")
                 backend: root.backend
                 keySpacing: root.keySpacing
             }
