@@ -15,6 +15,9 @@ PluginComponent {
     readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", false) : false
     property bool pinned: pinnedOnStartup
     property bool openRequested: false
+    // Incremented whenever a pending dock/float swap is cancelled or replaced.
+    // A late timer/callLater from an older swap must never open a new surface.
+    property int modeSwitchSerial: 0
     // Detach seed and remembered home, both in the frame the two keyboard
     // windows share: x from the window's left edge, y is the card's top as a
     // distance from the window's bottom edge (the Dock's top). A negative y
@@ -94,10 +97,18 @@ PluginComponent {
             // a retap right after a manual close must not be swallowed by the
             // short exit transition.
             if (root.openRequested) {
-                if (root.dockedWindow?.closing)
+                if (root.dockedWindow?.closing) {
                     root.dockedWindow.show();
-                else if (root.floatingWindow?.closing)
+                    // A close reversed into an open must land in the mode
+                    // the user has since requested (dock/float may have been
+                    // issued during the exit).
+                    if (root.pinned)
+                        Qt.callLater(root.switchWindowMode);
+                } else if (root.floatingWindow?.closing) {
                     root.floatingWindow.show();
+                    if (!root.pinned)
+                        Qt.callLater(root.switchWindowMode);
+                }
                 return;
             }
             const dock = !gateResult.manual && root.pluginService?.loadPluginData(root.pluginId, "dockOnAutoShow", false);
@@ -179,6 +190,7 @@ PluginComponent {
             }
             onDetachRequested: (left, topFromBottom) => root.detachToFloat(left, topFromBottom)
             onHideStarted: (manual) => {
+                root.cancelModeSwitch();
                 if (manual)
                     ShowGate.requestManualClose(root.showGate);
             }
@@ -205,6 +217,7 @@ PluginComponent {
                 Qt.callLater(root.switchWindowMode);
             }
             onHideStarted: (manual) => {
+                root.cancelModeSwitch();
                 if (manual)
                     ShowGate.requestManualClose(root.showGate);
             }
@@ -212,10 +225,39 @@ PluginComponent {
         }
     }
 
+    function isWindowClosing() {
+        return !!(root.dockedWindow?.closing || root.floatingWindow?.closing)
+    }
+
+    // Stop a pending swap and restore the docked reservation if that swap had
+    // already dropped it. This is safe while a window is merely closing.
+    function cancelModeSwitch() {
+        root.modeSwitchSerial += 1;
+        modeSwapTimer.stop();
+        const docked = root.dockedWindow;
+        if (docked && docked.releaseZone && !docked.closing)
+            docked.restoreReservation();
+    }
+
     // Defer the swap until the emitting surface's pin handler has returned.
     function switchWindowMode() {
-        if (!root.openRequested)
+        // A swap is a transition between two visible surfaces. If a close
+        // started (or the window is already closing), never resurrect it: the
+        // close owns the exit and a later open chooses the current mode fresh.
+        if (!root.openRequested || root.isWindowClosing())
             return;
+        const wantFloating = root.pinned;
+        const dockedOpen = !!(root.dockedWindow && root.dockedWindow.keyboardVisible
+                              && !root.dockedWindow.closing);
+        const floatingOpen = !!(root.floatingWindow && root.floatingWindow.keyboardVisible
+                                && !root.floatingWindow.closing);
+        // Reversing dock/float before the callLater/timer runs must cancel the
+        // older swap, not tear down the surface that is already the target.
+        root.cancelModeSwitch();
+        if ((wantFloating && floatingOpen && !dockedOpen)
+                || (!wantFloating && dockedOpen && !floatingOpen))
+            return;
+        const serial = root.modeSwitchSerial;
         // The window carrying the latched-modifier buttons is about to be
         // destroyed, so anything it is holding down has to come up first.
         keyboardBackend.releaseAllKeys();
@@ -227,16 +269,19 @@ PluginComponent {
         // frame pass: the card is still on screen the whole time, and the
         // seeded position is measured against the Dock's edge, not against the
         // still-reserved one.
-        if (root.pinned && root.dockedWindow) {
+        if (wantFloating && root.dockedWindow) {
             root.dockedWindow.releaseReservation();
+            modeSwapTimer.serial = serial;
             modeSwapTimer.restart();
             return;
         }
-        root.finishWindowModeSwitch();
+        root.finishWindowModeSwitch(serial);
     }
 
-    function finishWindowModeSwitch() {
-        if (!root.openRequested)
+    function finishWindowModeSwitch(serial) {
+        if (serial !== undefined && serial !== root.modeSwitchSerial)
+            return;
+        if (!root.openRequested || root.isWindowClosing())
             return;
         dockedLoader.active = false;
         floatingLoader.active = false;
@@ -248,9 +293,11 @@ PluginComponent {
     Timer {
         id: modeSwapTimer
 
+        property int serial: 0
+
         interval: 32
         repeat: false
-        onTriggered: root.finishWindowModeSwitch()
+        onTriggered: root.finishWindowModeSwitch(modeSwapTimer.serial)
     }
 
     // Closing frees the window, but only once it is certain nothing reopened
@@ -297,6 +344,10 @@ PluginComponent {
         // updated by whatever asked for the close (focus loss, hotplug, or the
         // manual IPC path). Only a hide started by the card's own button /
         // Escape marks an extra manual dismissal.
+        // A close supersedes any pending dock/float swap; otherwise the 32ms
+        // timer (or a queued callLater) can fire while the exit animation is
+        // still running and call openKeyboardNow() again.
+        root.cancelModeSwitch();
         if (root.dockedWindow?.keyboardVisible)
             root.dockedWindow.hide(false);
         else if (root.floatingWindow?.keyboardVisible)

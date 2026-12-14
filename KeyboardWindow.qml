@@ -177,6 +177,10 @@ PanelWindow {
         root.releaseZone = true;
     }
 
+    function restoreReservation() {
+        root.releaseZone = false;
+    }
+
     function hide(manual) {
         if (!root.keyboardVisible || root.closing)
             return;
