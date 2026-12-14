@@ -59,19 +59,6 @@ function detachFromPress(startX, startY, pointX, pointY, threshold) {
                          Number(pointY) - Number(startY), threshold);
 }
 
-// Seed the floating card so the grip stays under the released finger. The
-// docked and floating windows share the Dock-top frame: windowHeight is the
-// distance from that edge to the docked window's top (window height + gap),
-// pointY is the scene pointer, and gripHalf is the distance from the card top
-// to the grip centre (the DragHandle's height / 2). The floating window's
-// cardTop is height - seed.topFromBottom, so this keeps the grip on the finger.
-function detachSeed(pointX, pointY, cardWidth, windowHeight, gripHalf) {
-    return {
-        left: Math.round((Number(pointX) || 0) - Math.max(0, Number(cardWidth) || 0) / 2),
-        topFromBottom: Math.round((Number(windowHeight) || 0) - ((Number(pointY) || 0) - (Number(gripHalf) || 0)))
-    };
-}
-
 // --- Docked reveal ---------------------------------------------------------
 //
 // The docked window keeps its surface exactly on the card's block and never
@@ -96,14 +83,10 @@ function cardTopFromBottom(gap, cardHeight, lift) {
     return (Number(gap) || 0) + (Number(cardHeight) || 0) + (Number(lift) || 0);
 }
 
-// Vertical grip drag. The card moves inside the surface and the surface may
-// grow under the press, so the pointer is read in the card's own frame: that
-// frame already contains the lift applied so far, and subtracting it back
-// gives the finger's travel since the press. Feeding the clamped result back in
-// keeps this exact, so a clamped card does not stick at an edge.
-function liftFromPress(pressY, pointY, appliedLift, minimum, maximum) {
-    var travel = (Number(pointY) || 0) - (Number(pressY) || 0);
-    return clamp((Number(appliedLift) || 0) - travel, Number(minimum) || 0, Number(maximum) || 0);
+// The Wayland grab reports motion relative to the press. Never subtract the
+// card's new scene y: the docked surface also grows upwards during the grab.
+function liftFromPress(initialLift, pressY, pointY) {
+    return Math.max(0, initialLift + pressY - pointY);
 }
 
 // Horizontal grip drag. The card moves inside a surface that does not move

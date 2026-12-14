@@ -64,13 +64,11 @@ PanelWindow {
     // composited quad instead. With motion off there is no frame to save.
     readonly property bool layerWarm: root.dragging || Math.abs(root.liftY) > 0.5 || (root.revealRunning && root.showMs > 0)
 
-    // Docked drag. x slides the card inside a surface that does not move
-    // sideways. y is read in the card's own frame, which survives the surface
-    // growing under the press and the card being lifted with it.
+    // Keep the grab in the press frame. The layer grows upwards after down;
+    // its new height is not pointer travel.
     property bool dragging: false
-    property point dragPressCard: Qt.point(0, 0)
     property point dragStartScene: Qt.point(0, 0)
-    property real dragLastX: 0
+    property point dragStartLift: Qt.point(0, 0)
     property real liftX: 0
     property real liftY: 0
     property bool detachReady: false
@@ -107,12 +105,10 @@ PanelWindow {
     // the layer is paid for inside the first animated frame instead: the open
     // shows one pixel of the card's top edge, the exit shifts by half a pixel.
     readonly property real cardNudge: root.hidePending ? 0.5 : 0
-    readonly property real cardY: root.height - (root.warmPose ? 1 : card.height) - root.liftY + (root.warmPose ? 0 : root.rise) - root.cardNudge
+    readonly property real cardY: Math.max(0, root.height - (root.warmPose ? 1 : card.height) - root.liftY + (root.warmPose ? 0 : root.rise) - root.cardNudge)
     // The card's top as a distance from the shared bottom edge: the gap it
     // rests above, its height and the lift of a drag in progress.
     readonly property real cardTopFromBottom: DragGeometry.cardTopFromBottom(root.gap, card.height, root.liftY)
-    // The card can be lifted until its top reaches the top of the work area.
-    readonly property real maxLiftY: Math.max(0, root.gap + card.height)
 
     function startReveal() {
         root.revealPending = false;
@@ -276,28 +272,19 @@ PanelWindow {
     }
 
     function startDrag(sceneX, sceneY) {
-        root.dragging = true;
         root.dragStartScene = Qt.point(sceneX, sceneY);
-        root.dragLastX = sceneX;
-        // Card-local: the surface may grow under this press, and the card's
-        // own y then changes with it, so this frame is the invariant one.
-        root.dragPressCard = Qt.point(sceneX - card.x, sceneY - card.y);
+        root.dragStartLift = Qt.point(root.liftX, root.liftY);
+        root.dragging = true;
         root.detachReady = false;
-        card.detachReady = false;
     }
 
     function moveDrag(sceneX, sceneY) {
         if (!root.dragging)
             return;
-        // x stays in the surface frame, which does not move sideways.
-        const dx = sceneX - root.dragLastX;
-        root.dragLastX = sceneX;
-        root.liftX = DragGeometry.clampCardOffset(root.liftX + dx, root.cardRestX, card.width, root.width);
-        // y moves the card inside the surface; the card-local delta already
-        // contains the applied lift, so subtracting it back is exact.
-        root.liftY = DragGeometry.liftFromPress(root.dragPressCard.y, sceneY - card.y, root.liftY, 0, root.maxLiftY);
+        const dx = sceneX - root.dragStartScene.x;
+        root.liftX = DragGeometry.clampCardOffset(root.dragStartLift.x + dx, root.cardRestX, card.width, root.width);
+        root.liftY = DragGeometry.liftFromPress(root.dragStartLift.y, root.dragStartScene.y, sceneY);
         root.detachReady = DragGeometry.detachFromPress(root.dragStartScene.x, root.dragStartScene.y, sceneX, sceneY, 36);
-        card.detachReady = root.detachReady;
     }
 
     function finishDrag(sceneX, sceneY) {
@@ -306,13 +293,11 @@ PanelWindow {
         root.moveDrag(sceneX, sceneY);
         root.dragging = false;
         if (root.detachReady) {
-            const seed = DragGeometry.detachSeed(sceneX, sceneY, card.width,
-                                                 root.height + root.gap, card.gripHalf);
-            root.detachRequested(seed.left, seed.topFromBottom);
+            // Preserve the actual grab offset, even away from the grip centre.
+            // The floating layer clamps the result to its final work area.
+            root.detachRequested(root.cardX, root.cardTopFromBottom);
             return;
         }
-        root.detachReady = false;
-        card.detachReady = false;
         root.liftX = 0;
         root.liftY = 0;
     }
@@ -322,7 +307,6 @@ PanelWindow {
             return;
         root.dragging = false;
         root.detachReady = false;
-        card.detachReady = false;
         root.liftX = 0;
         root.liftY = 0;
     }
@@ -396,7 +380,6 @@ PanelWindow {
         if (root.dragging)
             return;
         root.liftX = DragGeometry.clampCardOffset(root.liftX, root.cardRestX, card.width, root.width);
-        root.liftY = Math.min(root.liftY, root.maxLiftY);
     }
 
     onWidthChanged: root.clampLift()
@@ -473,7 +456,7 @@ PanelWindow {
         // the card when the theme actually makes the card translucent.
         readonly property bool live: card.color.a < 1
 
-        blurX: root.cardRestX
+        blurX: cardBlur.live ? card.x : root.cardRestX
         blurY: cardBlur.live ? card.y : 0
         blurWidth: root.keyboardVisible && cardBlur.live ? card.width : 0
         blurHeight: cardBlur.live ? card.height : 0

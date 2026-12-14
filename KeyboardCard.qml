@@ -25,9 +25,6 @@ Rectangle {
     // read the reveal's own slide as finger travel, so moving waits until the
     // card has settled. Keys stay live.
     property bool interactive: true
-    // The DragHandle grip centre is half its height below the card top. The
-    // floating handoff needs this to put the grip under the released finger.
-    readonly property real gripHalf: grip ? grip.height / 2 : 0
 
     signal pinClicked
     signal hideClicked

@@ -8,12 +8,10 @@ const Drag = loadQmlJs("drag-geometry.js", [
     "snapToEdges",
     "detachReached",
     "detachFromPress",
-    "detachSeed",
     "riseOffset",
     "cardTopFromBottom",
     "liftFromPress",
-    "clampCardOffset",
-    "cardTopFromBottom"
+    "clampCardOffset"
 ]);
 
 test("clamp keeps values in range and survives NaN", () => {
@@ -86,24 +84,20 @@ test("detach reads the finger from the press, not the card lift", () => {
     assert.equal(Drag.detachFromPress(100, 500, 180, 464, 36), false, "mostly horizontal");
 });
 
-test("the floating seed keeps the grip under the released finger", () => {
-    // Measured 2.5x frame: Dock top 979, docked window 661 high with the 16 px
-    // Dock gap, grip centre 22 px below the card top. The pointer is in the
-    // docked window's scene, 41 px below its top.
-    const dockTop = 979;
-    const dockGap = 16;
-    const dockHeight = 661;
-    const gripHalf = 22;
-    const sceneY = 41;
-    const pointerScreenY = dockTop - dockGap - dockHeight + sceneY;
-    const seed = Drag.detachSeed(768, sceneY, 438, dockHeight + dockGap, gripHalf);
-    assert.equal(seed.left, 549, "card is centred under the finger");
-    assert.equal(dockTop - seed.topFromBottom, pointerScreenY - gripHalf,
-                 "floating card top is exactly gripHalf above the finger");
-    // The same seed in the floating window's own frame (979 high, Dock top 0).
-    const floatingCardTop = dockTop - seed.topFromBottom;
-    const floatingGrip = floatingCardTop + gripHalf;
-    assert.equal(floatingGrip, pointerScreenY, "grip lands on the finger");
+test("detaching a grown layer keeps the pressed point under the finger", () => {
+    // 2.5x Wayland seat: the down origin survives the layer growing upwards.
+    const dockTop = 979, gap = 16, height = 432;
+    const top = dockTop - gap - height;
+    const press = 569, release = 359;
+    const grabOffset = press - top;
+    const lift = Drag.liftFromPress(0, grabOffset, release - top);
+    const seed = Drag.cardTopFromBottom(gap, height, lift);
+    assert.equal(lift, 210);
+    assert.equal(dockTop - seed + grabOffset, release);
+    // A grip need not be pressed in the middle of the card.
+    const restX = 20, pressX = 700, dx = 12;
+    const offset = Drag.clampCardOffset(dx, restX, 1496, 1536);
+    assert.equal(restX + offset + (pressX - restX), pressX + dx);
 });
 
 test("the card starts clipped by the surface edge and ends flush", () => {
@@ -147,39 +141,13 @@ test("the reservation does not depend on the reveal or a lift", () => {
     }
 });
 
-test("vertical drag reads the finger's travel while the surface grows", () => {
-    // The press grows the surface (the card needs room above), which moves the
-    // window's origin but not the card's global top. Reading the pointer in
-    // the card's own frame must therefore see only the finger's travel, and
-    // must not stick at the cap.
-    const maxLift = 454;
-    const tightHeight = 438;
-    const tallHeight = 963;
-    let lift = 0;
-    // The card's y inside the surface: bottom-glued, minus the lift.
-    let surfaceHeight = tightHeight;
-    let surfaceTop = 525;                       // global y of the surface
-    let pressCardY = 100;                       // finger's card-local y at the press
-    const move = fingerGlobalY => {
-        const sceneY = fingerGlobalY - surfaceTop;
-        const cardY = surfaceHeight - tightHeight - lift;
-        lift = Drag.liftFromPress(pressCardY, sceneY - cardY, lift, 0, maxLift);
-        surfaceTop = 979 - gap - surfaceHeight;  // bottom-anchored
-        return lift;
-    };
-    const gap = 16;
-
-    assert.equal(move(525 + 0 + pressCardY - 0), 0, "a press does not lift");
-    // The surface grows under the press before the first motion: the window's
-    // origin moves up by 525 but the card's frame does not.
-    surfaceHeight = tallHeight;
-    surfaceTop = 979 - gap - surfaceHeight;
-    assert.equal(move(525 + pressCardY), 0, "the surface growing is not a drag");
-    assert.equal(move(525 + pressCardY - 40), 40, "up 40 lifts 40");
-    assert.equal(move(525 + pressCardY - 40), 40, "a stationary finger does not move");
-    assert.equal(move(525 + pressCardY - 25), 25, "down 15 lowers by 15");
-    assert.equal(move(525 + pressCardY - 2000), maxLift, "far past the cap stops at it");
-    assert.equal(move(525 + pressCardY - 40), 40, "coming back leaves the cap");
+test("vertical travel is absolute from down, including re-grabs during return", () => {
+    const move = y => Drag.liftFromPress(25, 38, y);
+    assert.equal(move(38), 25, "pressing during an animated return keeps its lift");
+    assert.equal(move(-2), 65, "40 px upwards");
+    assert.equal(move(-2), 65, "release does not double-apply the motion");
+    assert.equal(move(90), 0, "cannot move down past the dock");
+    assert.equal(move(23), 40, "coming back from the edge tracks the finger");
 });
 
 test("the card slides sideways inside a fixed-width surface", () => {

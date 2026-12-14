@@ -186,11 +186,11 @@ reserved editor (bottom 525) and zero animation frames.
 - **Grip and adjust need a taller surface.** A lift and the adjust overlay move
   or grow the card above its resting place, so those two states use a surface
   as tall as the work area (`tallSurface`). Both are entered by a press or a
-  toolbar tap, never by the reveal. The vertical drag is read in the **card's**
-  frame (the surface may grow under the press and the card is glued to its
-  bottom edge), which is the only frame that survives both the resize and the
-  lift; x stays in the surface frame. `drag-geometry.js` simulates the resize
-  under the press in a Node test.
+  toolbar tap, never by the reveal. On niri, the touch grab retains the
+  surface origin from the press. Measure both axes from that press and add
+  the lift at the start of the gesture. Recomputing the pointer relative to
+  the raised surface counts the resize as travel. Hand off the card edges,
+  not the centre of the grip; this also preserves off-centre grabs.
 
 ## Round 5: the card-sized frame costs 60-100 ms, so animate a quad
 
