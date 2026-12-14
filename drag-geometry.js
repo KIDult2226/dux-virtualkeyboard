@@ -23,20 +23,23 @@ function clampPosition(x, y, cardWidth, cardHeight, screenWidth, screenHeight) {
     };
 }
 
+function snapAxis(value, travel, distance) {
+    // Overlapping edge zones would pull even a centred card sideways on release.
+    if (travel <= 2 * distance)
+        return value;
+    if (value <= distance)
+        return 0;
+    return value >= travel - distance ? travel : value;
+}
+
 // Pixel distance at which a released card is considered "thrown" at an edge.
 function snapToEdges(x, y, cardWidth, cardHeight, screenWidth, screenHeight, threshold) {
     var position = clampPosition(x, y, cardWidth, cardHeight, screenWidth, screenHeight);
     var distance = Math.max(0, Number(threshold) || 0);
     var maxX = Math.max(0, Number(screenWidth) - Math.max(0, Number(cardWidth)));
     var maxY = Math.max(0, Number(screenHeight) - Math.max(0, Number(cardHeight)));
-    if (position.x <= distance)
-        position.x = 0;
-    else if (position.x >= maxX - distance)
-        position.x = maxX;
-    if (position.y <= distance)
-        position.y = 0;
-    else if (position.y >= maxY - distance)
-        position.y = maxY;
+    position.x = snapAxis(position.x, maxX, distance);
+    position.y = snapAxis(position.y, maxY, distance);
     return position;
 }
 

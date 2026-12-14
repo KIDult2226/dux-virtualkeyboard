@@ -53,6 +53,17 @@ test("a card in the middle is not snapped", () => {
     assert.deepEqual(Drag.snapToEdges(300, 250, 400, 300, 1000, 800, 24), { x: 300, y: 250 });
 });
 
+test("a vertical drag keeps a nearly full-width split keyboard centred", () => {
+    const up = Drag.snapToEdges(20, 170, 1497, 400, 1536, 979, 24);
+    assert.deepEqual(up, { x: 20, y: 170 });
+    assert.deepEqual(Drag.snapToEdges(up.x, 570, 1497, 400, 1536, 979, 24), { x: 20, y: 579 });
+});
+
+test("touching snap zones preserve the released axis without disabling clamping", () => {
+    assert.deepEqual(Drag.snapToEdges(585, 24, 400, 752, 1000, 800, 24), { x: 600, y: 24 });
+    assert.deepEqual(Drag.snapToEdges(40, -4, 980, 780, 1000, 800, 24), { x: 20, y: 0 });
+});
+
 test("snap clamps before deciding, so a throw past the edge still lands", () => {
     assert.deepEqual(Drag.snapToEdges(2000, 2000, 400, 300, 1000, 800, 24), { x: 600, y: 500 });
 });
