@@ -4,7 +4,9 @@ import qs.Common
 import qs.Widgets
 import qs.DCommon.Widgets
 
-StyledRect {
+// The surface owns opacity. StyledRect would animate it a second time,
+// including a slow fade when the keyboard's motion setting is off.
+Rectangle {
     id: root
 
     required property var backend
@@ -15,18 +17,30 @@ StyledRect {
     property real availableWidth: 0
     // Docked drag passed the 36px detach threshold; the grip changes its hint.
     property bool detachReady: false
+    // The window is animating the card as a whole. The contents do not change
+    // during a reveal, so render them once into a texture and animate a quad
+    // instead of re-rasterising every key on every frame.
+    property bool cached: false
+    // A card that is mid-reveal sits on a moving surface: a grip drag would
+    // read the reveal's own slide as finger travel, so moving waits until the
+    // card has settled. Keys stay live.
+    property bool interactive: true
 
     signal pinClicked
     signal hideClicked
-    // Docked-grip drag, in scene coordinates. The window decides when to
-    // expand the surface for a continuous preview and when to detach.
+    // Keep the original surface and touch grab until the user lets go.
     signal dragStarted(real sceneX, real sceneY)
     signal dragMoved(real sceneX, real sceneY)
     signal dragFinished(real sceneX, real sceneY)
     signal dragCanceled
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    readonly property int motionMs: root.reduceMotion ? 0 : 150
+    // A split/full/page change re-lays out every key and moves the whole
+    // grid, which costs a card-sized scene re-raster (60-100 ms) per frame if
+    // it is drawn live. The card is therefore drawn from its layer while the
+    // frame animates, exactly like the reveal, and the glyphs stay.
+    readonly property int resizeMs: root.reduceMotion ? 0 : 150
+    readonly property bool resizing: widthMotion.running || heightMotion.running
     readonly property real controlsWidth: Theme.spacingM * 2 + 41
     readonly property real keyboardAvailWidth: root.availableWidth > 0 ? Math.max(0, root.availableWidth - root.controlsWidth - Theme.spacingL * 2) : 0
     readonly property real keyboardWidth: keyboard.targetWidth
@@ -37,6 +51,7 @@ StyledRect {
 
     radius: Theme.cornerRadius
     color: Theme.readableSurface
+    layer.enabled: root.cached || (root.resizing && !root.reduceMotion)
     border.width: 1
     border.color: Theme.outlineVariant
     width: root.availableWidth > 0 ? Math.min(root.contentWidth + Theme.spacingL * 2, root.availableWidth) : root.contentWidth + Theme.spacingL * 2
@@ -48,21 +63,29 @@ StyledRect {
     Behavior on width {
         enabled: !(root.backend && root.backend.adjustMode)
         NumberAnimation {
-            duration: root.motionMs
-            easing.type: Easing.OutCubic
+            id: widthMotion
+
+            duration: root.resizeMs
+            // Even steps: a front-loaded curve would spend the first frame
+            // past 90% of the distance and leave nothing to show afterwards.
+            easing.type: Easing.InOutCubic
         }
     }
     Behavior on height {
         enabled: !(root.backend && root.backend.adjustMode)
         NumberAnimation {
-            duration: root.motionMs
-            easing.type: Easing.OutCubic
+            id: heightMotion
+
+            duration: root.resizeMs
+            // Even steps: a front-loaded curve would spend the first frame
+            // past 90% of the distance and leave nothing to show afterwards.
+            easing.type: Easing.InOutCubic
         }
     }
 
     // Behind the controls so a key press never starts a move.
     KeyboardMoveArea {
-        enabled: !!root.targetWindow
+        enabled: root.interactive && !!root.targetWindow
         moveTarget: root.targetWindow
     }
 
@@ -71,6 +94,10 @@ StyledRect {
 
         anchors.centerIn: parent
         width: root.contentWidth
+        // The grid keeps its settled layout while the frame animates around
+        // it; fit it into the frame instead of letting it paint outside, and
+        // let the layer draw it as one scaled quad.
+        scale: root.resizing ? Math.min(1, (root.width - Theme.spacingL * 2) / Math.max(1, root.contentWidth), (root.height - Theme.spacingL * 2) / Math.max(1, content.implicitHeight)) : 1
         spacing: Theme.spacingM
 
         Item {
@@ -80,6 +107,10 @@ StyledRect {
             DragHandle {
                 id: grip
 
+                enabled: root.interactive
+                // A mid-reveal grip is inert for a moment; dimming it here
+                // would flash, so keep the resting look.
+                opacity: 1
                 anchors.centerIn: parent
                 width: Math.min(parent.width, 260)
                 height: 40
@@ -192,6 +223,10 @@ StyledRect {
                     anchors.fill: parent
                     backend: root.backend
                     availableWidth: root.keyboardAvailWidth
+                    // The adjust overlay fades in above the keys; caching the
+                    // grid turns those frames into one composited quad
+                    // instead of a full key-grid repaint.
+                    layer.enabled: !!root.backend && root.backend.adjustMode
                 }
 
                 SplitAdjustOverlay {

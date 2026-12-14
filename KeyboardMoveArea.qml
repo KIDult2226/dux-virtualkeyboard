@@ -12,7 +12,12 @@ MouseArea {
     anchors.fill: parent
     cursorShape: moveTarget ? Qt.SizeAllCursor : Qt.ArrowCursor
 
-    onPressed: mouse => root.lastScene = root.mapToItem(null, mouse.x, mouse.y)
+    onPressed: mouse => {
+        root.lastScene = root.mapToItem(null, mouse.x, mouse.y);
+        root.moveTarget?.beginDrag();
+    }
+    onReleased: root.moveTarget?.endDrag()
+    onCanceled: root.moveTarget?.endDrag()
     onPositionChanged: mouse => {
         if (!root.pressed || !root.moveTarget)
             return;

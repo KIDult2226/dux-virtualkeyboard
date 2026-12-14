@@ -33,7 +33,10 @@ Item {
     enabled: root.opacity > 0.5
     z: 200
 
-    readonly property int motionMs: root.backend && root.backend.reduceMotion ? 0 : 120
+    // The fade covers the whole board. The first frame of it also renders the
+    // key grid into its cache, so a 120 ms fade finished inside that one
+    // frame; 240 ms leaves the rest of the curve free to step at frame rate.
+    readonly property int motionMs: root.backend && root.backend.reduceMotion ? 0 : 240
 
     Behavior on opacity {
         NumberAnimation {

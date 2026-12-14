@@ -129,7 +129,10 @@ StyledRect {
                             // Let the candidate strip's Flickable win a drag; a
                             // still tap stays a selection.
                             preventStealing: false
-                            onPressed: mouse => candidateRipple.trigger(mouse.x, mouse.y)
+                            onPressed: mouse => {
+                                if (!root.backend?.reduceMotion)
+                                    candidateRipple.trigger(mouse.x, mouse.y);
+                            }
                             onCanceled: candidateRipple.stop()
                             onReleased: candidateRipple.release()
                             onClicked: {

@@ -14,7 +14,6 @@ Item {
     property color gripColor: "#99ffffff"
     property color textColor: "#ccffffff"
     property string label: ""
-    property bool enabled: true
 
     signal dragStarted
     signal moved(real dx, real dy)
@@ -55,7 +54,7 @@ Item {
         if (!root._dragging)
             return;
         if (point !== undefined)
-            root.scenePoint = point;
+            root.updateAt(point);
         root._dragging = false;
         root.dragFinished();
     }

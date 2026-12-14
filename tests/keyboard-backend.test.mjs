@@ -12,6 +12,7 @@ const backend = loadQmlJs("keyboard-backend.js", [
     "usesVirtualKeyboard",
     "requiresYdotool",
     "keyRequest",
+    "orderedSender",
     "clampKeyHeightPercent",
     "clampKeyWidthPercent",
     "KEY_WIDTH_DEFAULT_PERCENT",
@@ -70,6 +71,28 @@ test("key requests are shaped exactly as the IPC expects", () => {
     assert.deepEqual(backend.keyRequest(30, "press", 0), { keycode: 30, action: "press" });
     assert.deepEqual(backend.keyRequest(30, "press", backend.SHIFT_MASK), { keycode: 30, action: "press", modifiers: 1 });
     assert.equal(backend.SHIFT_MASK, 1);
+});
+
+test("a delayed Shift press cannot be overtaken by a tap, release or close", () => {
+    const sent = [];
+    const deliver = backend.orderedSender((request, done) => sent.push({ request, done }));
+    const chord = [backend.keyRequest(42, "press"), backend.keyRequest(2), backend.keyRequest(42, "release"), null];
+    chord.forEach(deliver);
+    for (const [index, request] of chord.entries()) {
+        assert.equal(sent.length, index + 1);
+        assert.deepEqual(sent[index].request, request);
+        sent[index].done(true);
+    }
+});
+
+test("a disconnected keyboard never replays pending input on the next connection", () => {
+    const sent = [];
+    const deliver = backend.orderedSender((request, done) => sent.push({ request, done }));
+    deliver(backend.keyRequest(2));
+    deliver(backend.keyRequest(3));
+    sent[0].done(false);
+    deliver(backend.keyRequest(4));
+    assert.deepEqual(sent.map(item => item.request.keycode), [2, 4]);
 });
 
 test("backend names are human readable", () => {

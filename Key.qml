@@ -156,7 +156,8 @@ StyledRect {
             return;
         root.isPressed = true;
         root.symbolShifted = false;
-        ripple.trigger(x, y, true);
+        if (!root.backend.reduceMotion)
+            ripple.trigger(x, y, true);
         root.backend.haptic();
         if (root.isPageKey || root.isTextKey)
             return;
@@ -192,20 +193,14 @@ StyledRect {
             root.backend.commitText(root.keyData.text || root.keyData.label);
             return;
         }
-        if (shifted && root.hasSymbol) {
-            root.backend.commitText(root.keyData.labelShift);
-            if (root.backend.shiftMode === 1)
-                root.backend.releaseShiftKeys();
-            return;
-        }
         if (root.deferredPress) {
-            // A short tap: the key was withheld at press time, send it now as
-            // a press/release pair that still honours the shift latch.
-            if (root.forcesShift)
+            // Choose on lift. A shifted number is a real keystroke, not a
+            // clipboard replacement, and never releases an existing latch.
+            const addShift = (shifted || root.forcesShift) && root.backend.shiftMode === 0;
+            if (addShift)
                 root.backend.press(42);
-            root.backend.press(root.keycode);
-            root.backend.release(root.keycode);
-            if (root.forcesShift)
+            root.backend.tap(root.keycode);
+            if (addShift)
                 root.backend.release(42);
             if (root.backend.shiftMode === 1)
                 root.backend.releaseShiftKeys();

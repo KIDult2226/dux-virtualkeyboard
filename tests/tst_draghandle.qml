@@ -1,6 +1,6 @@
 import QtQuick
 import QtTest
-import "file:/home/kidult226/projects/dux-virtualkeyboard" as VK
+import ".." as VK
 
 // Synthetic pointer events are not delivered under the offscreen/minimal Qt
 // platforms available here, so this exercises the same beginAt/updateAt/
@@ -77,6 +77,8 @@ TestCase {
         handle.endDrag(Qt.point(40, 30));
         compare(handle.scenePoint.x, 40);
         compare(handle.scenePoint.y, 30);
+        compare(testCase.totalDx, 30);
+        compare(testCase.totalDy, 20);
         compare(testCase.finished, 1);
     }
 

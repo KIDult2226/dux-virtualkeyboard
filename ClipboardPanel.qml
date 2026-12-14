@@ -146,7 +146,10 @@ StyledRect {
 
                 anchors.fill: parent
                 acceptedButtons: Qt.LeftButton
-                onPressed: mouse => rowRipple.trigger(mouse.x, mouse.y)
+                onPressed: mouse => {
+                    if (!root.backend?.reduceMotion)
+                        rowRipple.trigger(mouse.x, mouse.y);
+                }
                 onReleased: rowRipple.release()
                 onCanceled: rowRipple.stop()
                 onClicked: root.paste(row.modelData)

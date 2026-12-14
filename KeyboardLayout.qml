@@ -79,10 +79,9 @@ ColumnLayout {
         target: root.backend
         enabled: root.backend !== null
 
-        function onLayoutModeChanged() {
-            root.playTransition();
-        }
-
+        // A layout change resizes the whole card, and the card's layer turns
+        // that resize into one quad per frame; fading the grid too would
+        // re-raster it every frame. A page change keeps its fade.
         function onPageChanged() {
             root.playTransition();
         }

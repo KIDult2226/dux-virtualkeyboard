@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell.Io
+import "keyboard-backend.js" as Backend
 
 // ydotool fallback: raw Linux input events through `ydotool key`, for shells
 // without the virtualkeyboard capability. Modifier/shift latch state lives in
@@ -8,31 +9,35 @@ Item {
     id: root
 
     function press(keycode) {
-        spawn(keycode + ":1");
+        root.enqueue([keycode + ":1"]);
     }
 
     function release(keycode) {
-        spawn(keycode + ":0");
+        root.enqueue([keycode + ":0"]);
     }
 
-    function spawn(arg) {
+    function tap(keycode) {
+        root.enqueue([keycode + ":1", keycode + ":0"]);
+    }
+
+    readonly property var enqueue: Backend.orderedSender((args, done) => {
         const proc = ydotoolProcess.createObject(root, {
-            "keyArg": arg
+            command: ["ydotool", "key"].concat(args),
+            finished: done
         }) as Process;
         proc.running = true;
-    }
+    })
 
     Component {
         id: ydotoolProcess
 
         Process {
-            property string keyArg: ""
-
-            command: ["ydotool", "key", keyArg]
+            required property var finished
 
             onExited: exitCode => {
                 if (exitCode !== 0)
-                    console.warn("virtualKeyboard: ydotool exited", exitCode, "-", keyArg);
+                    console.warn("virtualKeyboard: ydotool exited", exitCode);
+                finished();
                 destroy();
             }
         }

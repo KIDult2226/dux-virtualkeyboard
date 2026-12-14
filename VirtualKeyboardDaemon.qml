@@ -15,10 +15,11 @@ PluginComponent {
     readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", false) : false
     property bool pinned: pinnedOnStartup
     property bool openRequested: false
-    // Global logical point of a docked-grip detach, consumed once by the
-    // floating window when it appears. (-1,-1) means "center as usual".
-    property point floatingSeed: Qt.point(-1, -1)
-    // Last settled floating-card top-left, restored on the next floating open.
+    // Detach seed and remembered home, both in the frame the two keyboard
+    // windows share: x from the window's left edge, y is the card's top as a
+    // distance from the window's bottom edge (the Dock's top). A negative y
+    // means "nothing remembered".
+    property point floatingSeed: Qt.point(0, -1)
     property point floatingHome: Qt.point(-1, -1)
 
     // Typed views onto the LazyLoader payloads: `item` is a plain QObject, so
@@ -75,8 +76,8 @@ PluginComponent {
         }
     }
 
-    function detachToFloat(x, y) {
-        root.floatingSeed = Qt.point(x, y);
+    function detachToFloat(left, topFromBottom) {
+        root.floatingSeed = Qt.point(left, topFromBottom);
         root.pinned = true;
         if (root.keyboardOpen)
             Qt.callLater(root.switchWindowMode);
@@ -146,7 +147,11 @@ PluginComponent {
         root.probeKeyBackend();
     }
 
-    Component.onDestruction: root.setImeActive(false)
+    Component.onDestruction: {
+        if (root.openRequested)
+            keyboardBackend.releaseAllKeys();
+        root.setImeActive(false);
+    }
 
     function finishClose() {
         // A late signal from the previous window must not close its replacement.
@@ -172,7 +177,7 @@ PluginComponent {
                 root.pinned = true;
                 Qt.callLater(root.switchWindowMode);
             }
-            onDetachRequested: (x, y) => root.detachToFloat(x, y)
+            onDetachRequested: (left, topFromBottom) => root.detachToFloat(left, topFromBottom)
             onHideStarted: (manual) => {
                 if (manual)
                     ShowGate.requestManualClose(root.showGate);
@@ -190,9 +195,11 @@ PluginComponent {
         FloatingKeyboardWindow {
             backend: keyboardBackend
             seedPoint: root.floatingSeed
-            restorePoint: root.floatingHome
-            onPositionSettled: (x, y) => root.floatingHome = Qt.point(x, y)
-            onSeedConsumed: root.floatingSeed = Qt.point(-1, -1)
+            homePoint: root.floatingHome
+            onPositionSettled: (x, y) => {
+                root.floatingHome = Qt.point(x, y);
+                root.floatingSeed = Qt.point(0, -1);
+            }
             onUnpinRequested: {
                 root.pinned = false;
                 Qt.callLater(root.switchWindowMode);
@@ -212,9 +219,38 @@ PluginComponent {
         // The window carrying the latched-modifier buttons is about to be
         // destroyed, so anything it is holding down has to come up first.
         keyboardBackend.releaseAllKeys();
+        if (root.floatingWindow)
+            root.floatingWindow.reportSettled();
+        // Towards the floating surface the docked reservation has to be gone
+        // *before* the replacement maps. Smithay arranges the work area on the
+        // commit that changes the zone, so this drops the zone and lets one
+        // frame pass: the card is still on screen the whole time, and the
+        // seeded position is measured against the Dock's edge, not against the
+        // still-reserved one.
+        if (root.pinned && root.dockedWindow) {
+            root.dockedWindow.releaseReservation();
+            modeSwapTimer.restart();
+            return;
+        }
+        root.finishWindowModeSwitch();
+    }
+
+    function finishWindowModeSwitch() {
+        if (!root.openRequested)
+            return;
         dockedLoader.active = false;
         floatingLoader.active = false;
         root.openKeyboardNow(root.pinned);
+    }
+
+    // One compositor frame: long enough for the zone commit to be arranged,
+    // short enough that the released card is still where the finger left it.
+    Timer {
+        id: modeSwapTimer
+
+        interval: 32
+        repeat: false
+        onTriggered: root.finishWindowModeSwitch()
     }
 
     // Closing frees the window, but only once it is certain nothing reopened

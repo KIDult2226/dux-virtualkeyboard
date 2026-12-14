@@ -76,11 +76,17 @@ Item {
         return Backend.SHIFT_MASK;
     }
 
-    function sendKey(keycode, action) {
-        DMSService.sendRequest("virtualKeyboard.key", Backend.keyRequest(keycode, action, modifiersFor(keycode)), function (response) {
+    readonly property var sendNative: Backend.orderedSender((request, done) => {
+        const method = request ? "virtualKeyboard.key" : "virtualKeyboard.releaseAll";
+        DMSService.sendRequest(method, request, response => {
             if (response && response.error)
-                console.warn("virtualKeyboard: virtualKeyboard.key failed", response.error);
+                console.warn("virtualKeyboard:", method, response.error);
+            done(DMSService.isConnected);
         });
+    })
+
+    function sendKey(keycode, action) {
+        root.sendNative(Backend.keyRequest(keycode, action, modifiersFor(keycode)));
     }
 
     function press(keycode) {
@@ -97,16 +103,14 @@ Item {
             ydotool.release(keycode);
     }
 
-    // Only for keys that cannot be held (page switches, toolbar actions).
+    // Dux sends both edges of a tap under one Wayland service lock.
     function tap(keycode) {
         if (backendKind === Backend.VIRTUAL_KEYBOARD) {
             root.sendKey(keycode, "tap");
             return;
         }
-        if (backendKind === Backend.YDOTOOL) {
-            ydotool.press(keycode);
-            ydotool.release(keycode);
-        }
+        if (backendKind === Backend.YDOTOOL)
+            ydotool.tap(keycode);
     }
 
     function retainHeld(keycode) {
@@ -126,17 +130,15 @@ Item {
     }
 
     function releaseAllKeys() {
-        root.releaseShiftKeys();
-        for (let i = 0; i < heldKeycodes.length; i++)
-            root.release(heldKeycodes[i]);
+        if (root.usesVirtualKeyboard) {
+            root.sendNative(null);
+        } else {
+            root.releaseShiftKeys();
+            for (let i = 0; i < heldKeycodes.length; i++)
+                root.release(heldKeycodes[i]);
+        }
         heldKeycodes = [];
         root.shiftMode = 0;
-        if (backendKind === Backend.VIRTUAL_KEYBOARD) {
-            DMSService.sendRequest("virtualKeyboard.releaseAll", {}, function (response) {
-                if (response && response.error)
-                    console.warn("virtualKeyboard: releaseAll failed", response.error);
-            });
-        }
     }
 
     // Unicode keys (emoji, math) cannot be expressed as keycodes: put the text

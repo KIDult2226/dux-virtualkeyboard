@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
+import qs.Common
 import qs.Services
 import "drag-geometry.js" as DragGeometry
 
@@ -14,51 +15,61 @@ PanelWindow {
 
     required property var backend
     property bool keyboardVisible: false
-    // Global logical point the card was detached from (or -1,-1).
+    // Where the card goes, on the edge both keyboard windows share: x from
+    // the window's left edge, y is the distance from its *bottom* edge to the
+    // card's top. This window's bottom edge is the Dock's top edge, the same
+    // edge the docked card is measured from, so the handoff stays put when the
+    // work area is reconfigured (the docked reservation going away).
     property point seedPoint: Qt.point(-1, -1)
-    // Last card top-left from a previous open; used when this is a normal
-    // floating open rather than a fresh detach.
-    property point restorePoint: Qt.point(-1, -1)
+    property point homePoint: Qt.point(-1, -1)
+    // Card top-left while the user drags it. Top-down, inside this surface.
+    property point draggedPoint: Qt.point(-1, -1)
 
     signal keyboardClosed
     signal hideStarted(bool manual)
-    // Card top-left in global logical coordinates, after a snap, a seed, a
-    // restore or a rotation clamp. The daemon remembers it for the next open.
-    signal positionSettled(real x, real y)
-    signal seedConsumed()
+    // The settled card, in the shared frame above. Only a settled position is
+    // reported, never a provisional layer size.
+    signal positionSettled(real left, real topFromBottom)
     // Pin clicked while floating: hand back to the daemon to close this
     // window and reopen the docked PanelWindow variant.
     signal unpinRequested
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    readonly property int showMs: root.reduceMotion ? 0 : 150
-    readonly property int hideMs: root.reduceMotion ? 0 : 110
+    readonly property int showMs: root.reduceMotion ? 0 : 180
+    readonly property int hideMs: root.reduceMotion ? 0 : 160
     property real revealProgress: 0
     property bool closing: false
     property bool revealPending: false
+    // Same one-frame wait as the docked exit: the parked card has to be in its
+    // layer before the first exit frame.
+    property bool hidePending: false
+    readonly property bool revealRunning: reveal.running || root.revealPending || root.hidePending
     // While a finger holds the grip a card-sized halo accepts input, so the
     // pointer can leave the card without the motion stream being cut off.
     property bool dragging: false
 
-    readonly property int maxLeft: Math.max(0, width - card.width)
-    readonly property int maxTop: Math.max(0, height - card.height)
-    readonly property int initialLeft: Math.round(maxLeft / 2)
-    readonly property int initialTop: Math.max(0, maxTop - 80)
-    property real offsetX: 0
-    property real offsetY: 0
-    property bool seedPending: false
-    property bool restorePending: false
-
-    readonly property real screenX: root.screen && root.screen.x !== undefined ? root.screen.x : 0
-    readonly property real screenY: root.screen && root.screen.y !== undefined ? root.screen.y : 0
+    readonly property int maxLeft: Math.max(0, root.width - card.width)
+    readonly property int maxTop: Math.max(0, root.height - card.height)
+    // Seed and remembered home are bottom-referenced; a drag is top-down.
+    // A negative y is "nothing remembered": the seed default is (0, -1).
+    readonly property bool seeded: root.seedPoint.y >= 0
+    readonly property bool homed: root.homePoint.y >= 0
+    readonly property real cardLeft: root.draggedPoint.x >= 0 ? root.draggedPoint.x
+                                     : root.seeded ? root.seedPoint.x
+                                     : root.homed ? root.homePoint.x
+                                     : Math.round((root.width - card.width) / 2)
+    readonly property real cardTop: root.draggedPoint.x >= 0 ? root.draggedPoint.y
+                                    : root.seeded ? root.height - root.seedPoint.y
+                                    : root.homed ? root.height - root.homePoint.y
+                                    : root.height - card.height - 80
 
     function reportSettled() {
-        if (root.dragging || !root.keyboardVisible || card.width <= 0 || root.seedPending || root.restorePending)
-            return;
-        root.positionSettled(root.screenX + card.x, root.screenY + card.y);
+        if (root.keyboardVisible && card.width > 0 && card.height > 0 && root.height > 0)
+            root.positionSettled(card.x, root.height - card.y);
     }
 
     function beginDrag() {
+        snap.stop();
         root.dragging = true;
     }
 
@@ -69,50 +80,32 @@ PanelWindow {
 
     function moveBy(dx, dy) {
         const next = DragGeometry.clampPosition(card.x + dx, card.y + dy, card.width, card.height, root.width, root.height);
-        root.offsetX = next.x - root.initialLeft;
-        root.offsetY = next.y - root.initialTop;
+        root.draggedPoint = Qt.point(next.x, next.y);
     }
 
     function finishDrag() {
-        const snapped = DragGeometry.snapToEdges(card.x, card.y, card.width, card.height, root.width, root.height, 24);
-        root.offsetX = snapped.x - root.initialLeft;
-        root.offsetY = snapped.y - root.initialTop;
-        root.reportSettled();
-    }
-
-    // Rotation, split/full and the number row all change the usable area.
-    function reclamp() {
-        const next = DragGeometry.clampPosition(card.x, card.y, card.width, card.height, root.width, root.height);
-        root.offsetX = next.x - root.initialLeft;
-        root.offsetY = next.y - root.initialTop;
-        root.reportSettled();
-    }
-
-    function applySeedIfReady() {
-        if (!root.seedPending || card.width <= 0 || root.seedPoint.x < 0 || root.seedPoint.y < 0)
+        const target = DragGeometry.snapToEdges(card.x, card.y, card.width, card.height, root.width, root.height, 24);
+        const point = Qt.point(target.x, target.y);
+        if (root.reduceMotion || (target.x === card.x && target.y === card.y)) {
+            root.draggedPoint = point;
+            root.reportSettled();
             return;
-        root.seedPending = false;
-        // The seed is in global logical coordinates; the card lives in the
-        // panel's screen-local space.
-        const screenX = root.screen && root.screen.x !== undefined ? root.screen.x : 0;
-        const screenY = root.screen && root.screen.y !== undefined ? root.screen.y : 0;
-        const seeded = DragGeometry.seededPosition(root.seedPoint.x - screenX, root.seedPoint.y - screenY,
-                                                   card.width, card.height, root.width, root.height, 22);
-        root.offsetX = seeded.x - root.initialLeft;
-        root.offsetY = seeded.y - root.initialTop;
-        root.seedConsumed();
-        root.reportSettled();
+        }
+        snap.from = Qt.point(card.x, card.y);
+        snap.to = point;
+        snap.start();
     }
 
-    function applyRestoreIfReady() {
-        if (!root.restorePending || card.width <= 0 || root.restorePoint.x < 0 || root.restorePoint.y < 0)
-            return;
-        root.restorePending = false;
-        const restored = DragGeometry.clampPosition(root.restorePoint.x - root.screenX, root.restorePoint.y - root.screenY,
-                                                    card.width, card.height, root.width, root.height);
-        root.offsetX = restored.x - root.initialLeft;
-        root.offsetY = restored.y - root.initialTop;
-        root.reportSettled();
+    // Animate only the short glide after release, never the finger's motion
+    // or the compositor's initial work-area configure.
+    PropertyAnimation {
+        id: snap
+
+        target: root
+        property: "draggedPoint"
+        duration: 110
+        easing.type: Easing.OutCubic
+        onFinished: root.reportSettled()
     }
 
     function startReveal() {
@@ -136,39 +129,46 @@ PanelWindow {
         if (root.keyboardVisible && !root.closing && root.revealProgress >= 1)
             return;
         const freshOpen = !root.keyboardVisible;
-        if (freshOpen) {
-            // Mark pending before becoming visible so an early width change
-            // cannot report a default position and overwrite the memory.
-            if (root.seedPoint.x >= 0 && root.seedPoint.y >= 0)
-                root.seedPending = true;
-            else if (root.restorePoint.x >= 0 && root.restorePoint.y >= 0)
-                root.restorePending = true;
-        }
+        if (freshOpen)
+            root.draggedPoint = Qt.point(-1, -1);
         root.closing = false;
         root.keyboardVisible = true;
-        if (root.showMs === 0) {
+        // A dragged card is already visible. Replaying the entrance here
+        // makes it blink out and regrow under the released finger.
+        root.hidePending = false;
+        hideFallback.stop();
+        if (root.showMs === 0 || (freshOpen && root.seeded)) {
             reveal.stop();
             root.revealPending = false;
             root.revealProgress = 1;
         } else if (!freshOpen || root.revealProgress > 0) {
             root.startReveal();
         } else {
+            // Invisible, but already inside the surface: the first frame then
+            // renders the card into the layer the fade animates.
+            root.revealProgress = 0.01;
             root.revealPending = true;
             revealFallback.restart();
-        }
-        if (freshOpen) {
-            root.applySeedIfReady();
-            root.applyRestoreIfReady();
         }
     }
 
     function hide(manual) {
         if (!root.keyboardVisible || root.closing)
             return;
+        snap.stop();
+        root.reportSettled();
         root.hideStarted(manual !== false);
         root.revealPending = false;
         revealFallback.stop();
         root.closing = true;
+        root.hidePending = true;
+        hideFallback.restart();
+    }
+
+    function startHide() {
+        if (!root.hidePending)
+            return;
+        root.hidePending = false;
         reveal.stop();
         reveal.from = root.revealProgress;
         reveal.to = 0;
@@ -183,9 +183,11 @@ PanelWindow {
 
         function onAfterAnimating() {
             root.maybeStartReveal();
+            root.startHide();
         }
         function onAfterRendering() {
             root.maybeStartReveal();
+            root.startHide();
         }
     }
 
@@ -197,12 +199,20 @@ PanelWindow {
         onTriggered: root.maybeStartReveal()
     }
 
+    Timer {
+        id: hideFallback
+
+        interval: 40
+        repeat: false
+        onTriggered: root.startHide()
+    }
+
     NumberAnimation {
         id: reveal
 
         target: root
         property: "revealProgress"
-        easing.type: Easing.OutCubic
+        easing.type: Easing.InOutQuad
 
         onFinished: {
             if (!root.closing)
@@ -211,19 +221,6 @@ PanelWindow {
             root.keyboardVisible = false;
             root.keyboardClosed();
         }
-    }
-
-    onMaxLeftChanged: root.reclamp()
-    onMaxTopChanged: root.reclamp()
-    onWidthChanged: {
-        root.reclamp();
-        root.applySeedIfReady();
-        root.applyRestoreIfReady();
-    }
-    onHeightChanged: {
-        root.reclamp();
-        root.applySeedIfReady();
-        root.applyRestoreIfReady();
     }
 
     visible: keyboardVisible
@@ -259,21 +256,23 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "dms:plugins:virtualKeyboard:floating"
 
-    // Split and numeric layouts stretch to most of the screen; the full
-    // QWERTY table ignores this and keeps its natural width.
-    readonly property real availableWidth: root.screen ? Math.min(root.screen.width * 0.9, 1400) : 0
+    // Same expression as the docked window, so detaching keeps the card's
+    // width instead of re-clamping it to a second rule.
+    readonly property real availableWidth: root.screen ? Math.max(0, root.screen.width - Theme.spacingL * 2) : 0
 
     KeyboardCard {
         id: card
 
-        x: Math.max(0, Math.min(root.maxLeft, root.initialLeft + root.offsetX))
-        y: Math.max(0, Math.min(root.maxTop, root.initialTop + root.offsetY))
+        x: Math.max(0, Math.min(root.maxLeft, Math.round(root.cardLeft)))
+        y: Math.max(0, Math.min(root.maxTop, Math.round(root.cardTop)))
         opacity: root.revealProgress
         scale: 0.96 + 0.04 * root.revealProgress
         transformOrigin: Item.Center
         backend: root.backend
         pinned: true
         targetWindow: root
+        cached: root.revealRunning
+        interactive: !root.revealRunning
         availableWidth: root.availableWidth
         onPinClicked: root.unpinRequested()
         onHideClicked: root.hide()

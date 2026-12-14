@@ -58,6 +58,28 @@ function keyRequest(keycode, action, modifiers) {
     return request;
 }
 
+// Dux dispatches requests concurrently, even on one socket. Wait for the
+// previous key to complete; otherwise a release can run *before* its press.
+// One FIFO per keyboard, never shared via this .pragma library.
+function orderedSender(send) {
+    const pending = [];
+    function finished(connected) {
+        if (connected === false) {
+            // Never replay keystrokes in another session after a disconnect.
+            pending.length = 0;
+            return;
+        }
+        pending.shift();
+        if (pending.length)
+            send(pending[0], finished);
+    }
+    return function (request) {
+        pending.push(request);
+        if (pending.length === 1)
+            send(request, finished);
+    };
+}
+
 // Key width scale for the full/paged grid (split keys stretch to their
 // cluster instead, so this only affects the single-area layouts).
 var KEY_WIDTH_DEFAULT_PERCENT = 100;

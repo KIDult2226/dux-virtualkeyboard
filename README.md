@@ -59,7 +59,9 @@ shrinks the tiled area instead of letting the keyboard cover the focused input
 line. Smithay arranges exclusive surfaces in order inside the remaining zone
 (`LayerMap::arrange`), so a bottom keyboard is placed above an already
 reserved bottom dock; the plugin does **not** add the dock thickness a second
-time. The dock stays visible and touchable below, and the keyboard surface's
+time. The reservation is the card block plus its gap and does not follow the
+card's height while it animates, so a layout switch reflows the editor once, not
+once per frame. The dock stays visible and touchable below, and the keyboard surface's
 input region is only its card (the transparent padding passes through). The
 floating variant keeps `exclusiveZone` at 0 and stays an overlay.
 Enable **Dock on automatic open** (`dockOnAutoShow`) to reserve space for
@@ -213,20 +215,23 @@ touch, pen or mouse; it is a real drag handler (not a synthesized mouse click),
 a small halo around the card remains input-active while the grip is held, and the card is
 clamped to the screen on rotation and after a split/full size change. Release
 near an edge to snap to it. The floating card remembers its last position and
-reopens there. On the docked card the same grip detaches it: the whole card
-follows your finger inside the same layer surface (no preview capsule, no
-anchor or surface resize during the gesture), and the original touch stays
-alive until release. The grip changes to "松开悬浮" once 36 px of upward travel
-is reached; release and the floating card appears at the release point, release
+reopens there. On the docked card the same grip detaches it: the card follows your finger
+with no preview capsule and the original touch stays alive until release. The
+docked surface is only as tall as the card and never leaves the work area; the
+card moves inside it and is clipped by its bottom edge. The grip changes to "松开悬浮" once 36 px of upward travel is
+reached; release and the floating card appears at the same card edge, release
 lower and the card animates back to the dock. The docked surface is
 bottom-anchored and only the card is in its input region, so the dock below
 stays clickable and the app behind the transparent area is not blocked. In
 adjustment mode you can also drag inside the frame. The panel is a
 non-focusing layer surface, not a tiled application window.
 
-Keys start their press colour/ripple on touch-down and spring back on release;
-show/hide, layout/split switches and the adjust overlay use short real
-intermediate frames. Turning off **Animations** (or DMS's global reduce-motion
+Keys start their press colour/ripple on touch-down and spring back on release.
+Show and hide slide the card up from behind the dock inside a card-sized
+surface that stays on screen, so the intermediate positions are actually
+presented on a 2.5x screen instead of being lost to a workspace-sized repaint;
+layout/split switches and the adjust overlay also use short real intermediate
+frames. Turning off **Animations** (or DMS's global reduce-motion
 setting) makes them immediate without changing behaviour.
 
 When the shell's IME service is available, the candidate bar adds:
@@ -289,11 +294,11 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   above allows it. Connecting a keyboard closes only an automatically opened
   board; a manual one stays, and manual open/toggle/pill always works.
   Disconnecting a keyboard merely lifts the suppression — it does not pop the
-  keyboard. Closing it by hand during an edit suppresses further automatic
-  opens for that same edit; a fresh activation can open it again. Hotplug is
-  event-driven (`udevadm monitor`), never polled, and startup opens nothing.
+  keyboard. Closing it by hand suppresses duplicate IME requests. A new
+  activation or a deliberate retap can reopen it. Hotplug is event-driven
+  (`udevadm monitor`), never polled, and startup opens nothing.
   The hide button marks the manual close as soon as the exit animation starts,
-  so a retap during those ~110 ms reverses it instead of being swallowed; the
+  so a retap during the slide reverses it instead of being swallowed; the
   old window's finish cannot close the revived one.
 - Dux also offers `NiriService.textInputRetapped()` (no arguments) when the
   same text field is tapped again with a real touch or primary click. The

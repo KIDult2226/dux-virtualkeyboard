@@ -47,27 +47,44 @@ function detachReached(dx, dy, threshold) {
     return up >= distance && up >= Math.abs(Number(dx) || 0);
 }
 
-// Where a detached card should land so the grip stays under the finger.
-function seededPosition(pointX, pointY, cardWidth, cardHeight, screenWidth, screenHeight, gripHalf) {
-    var grip = Math.max(0, Number(gripHalf) || 0);
-    return clampPosition(Number(pointX) - Math.max(0, Number(cardWidth)) / 2,
-                         Number(pointY) - grip,
-                         cardWidth, cardHeight, screenWidth, screenHeight);
+// --- Docked reveal ---------------------------------------------------------
+//
+// The docked window keeps its surface exactly on the card's block and never
+// moves it: a layer that is moved off the output stops getting frame callbacks
+// and freezes the animation clock, and a margin-only change carries no buffer
+// damage anyway. The card instead travels inside the surface, clipped by the
+// surface's bottom edge, so every frame is a real content change.
+
+// How far below its resting place the card still is, times the remaining
+// progress. At progress 0 the card's top sits exactly on the surface's bottom
+// edge: no frame is spent traveling through invisible space, so the exposed
+// height is progress * cardHeight from the first step of the curve.
+function riseOffset(cardHeight, progress) {
+    var remaining = 1 - clamp(progress, 0, 1);
+    return remaining * Math.max(0, Number(cardHeight) || 0);
 }
 
-// One decision per drag update. Expanding the docked surface happens only
-// after a small travel (so a tap does not turn the whole screen into an input
-// region), and detaching is only possible once it is expanded.
-function dragPlan(start, current, expanded, threshold) {
-    var dx = Number(current.x) - Number(start.x);
-    var dy = Number(current.y) - Number(start.y);
-    var distance = Math.sqrt(dx * dx + dy * dy);
-    if (!isFinite(distance))
-        distance = 0;
-    return {
-        dx: dx,
-        dy: dy,
-        expand: expanded !== true && distance >= 6,
-        detach: expanded === true && detachReached(dx, dy, threshold)
-    };
+// The card's top as a distance from the shared bottom edge: the gap it rests
+// above, its height and the lift of a drag in progress. The floating window
+// consumes this as its own bottom-referenced seed.
+function cardTopFromBottom(gap, cardHeight, lift) {
+    return (Number(gap) || 0) + (Number(cardHeight) || 0) + (Number(lift) || 0);
+}
+
+// Vertical grip drag. The card moves inside the surface and the surface may
+// grow under the press, so the pointer is read in the card's own frame: that
+// frame already contains the lift applied so far, and subtracting it back
+// gives the finger's travel since the press. Feeding the clamped result back in
+// keeps this exact, so a clamped card does not stick at an edge.
+function liftFromPress(pressY, pointY, appliedLift, minimum, maximum) {
+    var travel = (Number(pointY) || 0) - (Number(pressY) || 0);
+    return clamp((Number(appliedLift) || 0) - travel, Number(minimum) || 0, Number(maximum) || 0);
+}
+
+// Horizontal grip drag. The card moves inside a surface that does not move
+// sideways, so the offset is clamped to the surface and left alone otherwise.
+function clampCardOffset(offset, restX, cardWidth, surfaceWidth) {
+    var maxLeft = Math.max(0, (Number(surfaceWidth) || 0) - Math.max(0, Number(cardWidth) || 0));
+    var left = clamp((Number(restX) || 0) + (Number(offset) || 0), 0, maxLeft);
+    return left - (Number(restX) || 0);
 }
