@@ -78,20 +78,57 @@ This file records what was borrowed and what was deliberately not copied.
   updated the gate) pass `manual=false` and do not mark an extra dismissal.
 - **Input region.** The docked surface used to be a full-width rectangle with
   a dock-sized transparent inset, and the whole rectangle took input. It now
-  masks to the card; only a detach drag expands the surface/mask, and only
-  until release. The transparent area no longer blocks the dock or the app.
+  masks to the card (plus a 64px halo while dragging). The transparent area
+  never blocks the dock or the app; the dock is outside the surface entirely.
 - **Double reservation removed.** Smithay's `LayerMap::arrange` iterates
   exclusive surfaces and shrinks its remaining zone before positioning each
   one, so a bottom keyboard is placed above an already-reserved bottom dock.
   Calling `SettingsData.dockReservationForEdge(screen, "bottom")` (signature
   verified: ShellScreen + side string) and adding the inset to the surface
-  reserved the dock twice. The keyboard surface is now card + its own padding.
+  reserved the dock twice. The keyboard surface is now a bottom-anchored,
+  full-height layer above the dock; its exclusive zone is only the card block
+  it occupies. `dockReservationForEdge` is used only to derive the surface's
+  global top for detach coordinates, not for layout.
 - **Continuous detach.** The old code destroyed the surface at 36px and
-  seeded the new one from the unmoved grip centre. Now the same surface
-  expands to a temporary full-screen overlay after 6px of travel, a preview
-  follows the finger, the original touch lives until release/cancel, and the
-  floating card lands at the release point. The expanded mask is dropped on
-  release/collapse, so it is never a long-lived full-screen input region.
+  seeded the new one from the unmoved grip centre. Now the same layer surface
+  is a bottom-anchored, full-height zone above the dock; the whole card follows
+  the finger with scene deltas (no anchor change, no surface resize, no
+  preview capsule), the original touch lives until release/cancel, and the
+  floating card lands at the release point. The grip shows "松开悬浮" after
+  36px. The surface is bottom-anchored only because a four-anchor surface has
+  no implied exclusive edge in Smithay and would stop reserving space.
 - **Floating memory.** The settled card top-left is reported to the daemon
   and restored on the next floating open; every reclamp (rotation, size
   change) updates it. A fresh detach seed wins once, then is cleared.
+
+## Round 3: stable surface, rise, exclusive edge
+
+- **Rise, don't drop.** The docked card now starts fully below the surface's
+  bottom (behind the dock) and rises to its dock position; hide runs the same
+  path downward. The old `bottomMargin +24 -> 0` moved it downward from above
+  and was clipped at the top.
+- **First map.** `show()` arms a pending reveal; `afterAnimating` /
+  `afterRendering` on the backing QQuickWindow start the 150ms rise, with a
+  40ms fallback. A LazyLoader-created surface therefore shows progress 0 on its
+  first visible frame instead of landing mid-animation. Reduced motion skips
+  the wait and sets progress directly.
+- **Exclusive edge.** Smithay (`implied_exclusive_edge_for_anchor`) gives a
+  surface anchored to both top and bottom **no** exclusive edge, so a
+  four-anchor keyboard would silently stop reserving space. The docked surface
+  is therefore bottom-anchored only, full height of the remaining zone; its
+  exclusive zone is only the card block. The top-bar/dock split is recovered
+  for detach coordinates from `screen.height - dockReservation - surface.height`
+  and never used to reserve twice.
+- **Whole card follows.** The docked surface is the same input surface for the
+  entire gesture. The card is positioned with explicit x/y and moved by scene
+  deltas; no anchor change, no surface resize, no preview capsule. The grip
+  shows "松开悬浮" after 36px. The pointer stays on the card, so no full-screen
+  mask is needed; a 64px halo covers the mask-commit lag. The dock remains
+  outside the surface and stays clickable.
+- **Release.** Only on physical release does the daemon open the floating
+  surface, seeded from the final finger point; a fresh seed is consumed once
+  and the settled top-left is remembered. Offset defaults or incomplete
+  width/height never report a position over the remembered home.
+- **Adjust/resize hot path.** The exclusive zone is frozen while the adjust
+  overlay is open and updated once on exit; card width/height animate with a
+  Behavior otherwise. This avoids a compositor reflow per handle event.

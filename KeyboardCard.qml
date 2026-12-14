@@ -13,6 +13,8 @@ StyledRect {
     property var targetWindow: null
     // Width of the surface the card may occupy; 0 means "size to content".
     property real availableWidth: 0
+    // Docked drag passed the 36px detach threshold; the grip changes its hint.
+    property bool detachReady: false
 
     signal pinClicked
     signal hideClicked
@@ -29,13 +31,16 @@ StyledRect {
     readonly property real keyboardAvailWidth: root.availableWidth > 0 ? Math.max(0, root.availableWidth - root.controlsWidth - Theme.spacingL * 2) : 0
     readonly property real keyboardWidth: keyboard.targetWidth
     readonly property real contentWidth: root.keyboardWidth + root.controlsWidth
+    // Target height of the card at rest. The card's height animates between
+    // layouts, but the docked exclusive zone must not change every frame.
+    readonly property real naturalHeight: content.implicitHeight + Theme.spacingL * 2
 
     radius: Theme.cornerRadius
     color: Theme.readableSurface
     border.width: 1
     border.color: Theme.outlineVariant
     width: root.availableWidth > 0 ? Math.min(root.contentWidth + Theme.spacingL * 2, root.availableWidth) : root.contentWidth + Theme.spacingL * 2
-    height: content.implicitHeight + Theme.spacingL * 2
+    height: root.naturalHeight
 
     // Split <-> full, the number row and key scaling change the card size.
     // While the visual adjust overlay is open the size must track the finger
@@ -78,8 +83,8 @@ StyledRect {
                 anchors.centerIn: parent
                 width: Math.min(parent.width, 260)
                 height: 40
-                label: root.targetWindow ? "拖动 · 移动键盘" : "拖动 · 上滑悬浮"
-                fillColor: Theme.withAlpha(Theme.primary, 0.16)
+                label: root.targetWindow ? "拖动 · 移动键盘" : (root.detachReady ? "松开悬浮" : "拖动 · 上滑悬浮")
+                fillColor: Theme.withAlpha(Theme.primary, root.detachReady ? 0.35 : 0.16)
                 gripColor: Theme.withAlpha(Theme.surfaceText, 0.65)
                 textColor: Theme.surfaceVariantText
 

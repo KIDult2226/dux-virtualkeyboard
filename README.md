@@ -210,18 +210,19 @@ The two buttons on the left edge of the card are **pin** and **hide**:
 
 Use the wide grip at the top of the card to move a floating keyboard with
 touch, pen or mouse; it is a real drag handler (not a synthesized mouse click),
-the whole surface accepts input while the grip is held, and the card is
+a small halo around the card remains input-active while the grip is held, and the card is
 clamped to the screen on rotation and after a split/full size change. Release
 near an edge to snap to it. The floating card remembers its last position and
-reopens there. On the docked card the same grip detaches it: after a small
-movement the surface expands only for the rest of that drag, a preview follows
-your finger, and the original touch stays alive until release. Release above
-36 px and the floating card appears at the release point, not at the old grip
-centre; release lower and the docked card simply returns. The transparent area
-of the docked surface never takes input: only the card is in its input region
-(the whole surface is used only during that drag). In adjustment mode you can
-also drag inside the frame. The panel is a non-focusing layer surface, not a
-tiled application window.
+reopens there. On the docked card the same grip detaches it: the whole card
+follows your finger inside the same layer surface (no preview capsule, no
+anchor or surface resize during the gesture), and the original touch stays
+alive until release. The grip changes to "松开悬浮" once 36 px of upward travel
+is reached; release and the floating card appears at the release point, release
+lower and the card animates back to the dock. The docked surface is
+bottom-anchored and only the card is in its input region, so the dock below
+stays clickable and the app behind the transparent area is not blocked. In
+adjustment mode you can also drag inside the frame. The panel is a
+non-focusing layer surface, not a tiled application window.
 
 Keys start their press colour/ripple on touch-down and spring back on release;
 show/hide, layout/split switches and the adjust overlay use short real

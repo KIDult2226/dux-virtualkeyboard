@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import qs.Services
@@ -34,7 +35,8 @@ PanelWindow {
     readonly property int hideMs: root.reduceMotion ? 0 : 110
     property real revealProgress: 0
     property bool closing: false
-    // While a finger holds the grip the whole surface accepts input, so the
+    property bool revealPending: false
+    // While a finger holds the grip a card-sized halo accepts input, so the
     // pointer can leave the card without the motion stream being cut off.
     property bool dragging: false
 
@@ -113,24 +115,49 @@ PanelWindow {
         root.reportSettled();
     }
 
-    function show() {
-        const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
-        if (target)
-            root.screen = target;
-        if (root.keyboardVisible && !root.closing)
-            return;
-        root.closing = false;
-        root.keyboardVisible = true;
+    function startReveal() {
+        root.revealPending = false;
         reveal.stop();
         reveal.from = root.revealProgress;
         reveal.to = 1;
         reveal.duration = root.showMs;
         reveal.start();
-        if (root.seedPoint.x >= 0 && root.seedPoint.y >= 0) {
-            root.seedPending = true;
+    }
+
+    function maybeStartReveal() {
+        if (root.revealPending)
+            root.startReveal();
+    }
+
+    function show() {
+        const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
+        if (target)
+            root.screen = target;
+        if (root.keyboardVisible && !root.closing && root.revealProgress >= 1)
+            return;
+        const freshOpen = !root.keyboardVisible;
+        if (freshOpen) {
+            // Mark pending before becoming visible so an early width change
+            // cannot report a default position and overwrite the memory.
+            if (root.seedPoint.x >= 0 && root.seedPoint.y >= 0)
+                root.seedPending = true;
+            else if (root.restorePoint.x >= 0 && root.restorePoint.y >= 0)
+                root.restorePending = true;
+        }
+        root.closing = false;
+        root.keyboardVisible = true;
+        if (root.showMs === 0) {
+            reveal.stop();
+            root.revealPending = false;
+            root.revealProgress = 1;
+        } else if (!freshOpen || root.revealProgress > 0) {
+            root.startReveal();
+        } else {
+            root.revealPending = true;
+            revealFallback.restart();
+        }
+        if (freshOpen) {
             root.applySeedIfReady();
-        } else if (root.restorePoint.x >= 0 && root.restorePoint.y >= 0) {
-            root.restorePending = true;
             root.applyRestoreIfReady();
         }
     }
@@ -139,12 +166,35 @@ PanelWindow {
         if (!root.keyboardVisible || root.closing)
             return;
         root.hideStarted(manual !== false);
+        root.revealPending = false;
+        revealFallback.stop();
         root.closing = true;
         reveal.stop();
         reveal.from = root.revealProgress;
         reveal.to = 0;
         reveal.duration = root.hideMs;
         reveal.start();
+    }
+
+    Connections {
+        target: root.contentItem ? root.contentItem.Window.window : null
+        enabled: target !== null
+        ignoreUnknownSignals: true
+
+        function onAfterAnimating() {
+            root.maybeStartReveal();
+        }
+        function onAfterRendering() {
+            root.maybeStartReveal();
+        }
+    }
+
+    Timer {
+        id: revealFallback
+
+        interval: 40
+        repeat: false
+        onTriggered: root.maybeStartReveal()
     }
 
     NumberAnimation {
@@ -193,14 +243,14 @@ PanelWindow {
         item: card
     }
     Region {
-        id: fullMask
+        id: dragMask
 
-        x: 0
-        y: 0
-        width: root.width
-        height: root.height
+        x: card.x - 64
+        y: card.y - 64
+        width: card.width + 128
+        height: card.height + 128
     }
-    mask: root.dragging ? fullMask : cardMask
+    mask: root.dragging ? dragMask : cardMask
     implicitWidth: card.width
     implicitHeight: card.height
     exclusiveZone: 0
