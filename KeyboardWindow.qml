@@ -19,10 +19,7 @@ import "drag-geometry.js" as DragGeometry
 // Moving the card still dirties the card's whole area, and re-rastering that
 // area (~200 draw calls at 2.5x) costs 60-100 ms on the TB522FU. So while the
 // contents cannot change - the reveal, the exit, a drag - the card is drawn
-// from a cached layer and each frame is one composited quad. The layer has to
-// be rendered before the first animated frame, otherwise the animation clock
-// spends its whole duration inside that one render; hence the one-frame pending
-// phases on both ends.
+// from a cached layer. KeyboardMotion waits for its first submitted frame.
 PanelWindow {
     id: root
 
@@ -44,25 +41,9 @@ PanelWindow {
     readonly property bool usesVirtualKeyboard: !!backend && backend.usesVirtualKeyboard
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    readonly property int showMs: root.reduceMotion ? 0 : 180
-    readonly property int hideMs: root.reduceMotion ? 0 : 160
-    property real revealProgress: 0
+    readonly property real revealProgress: reveal.progress
     property bool closing: false
-    property bool revealPending: false
-    // The warm-up pose: the card sits at its resting place, transparent, for
-    // the one frame that renders it into the layer. Without it the first
-    // animated frame pays for that render and the animation is already over.
-    property bool warmPose: false
-    // Same one-frame wait on the way out: the parked card has to be in its
-    // layer before the first exit frame, or the whole exit runs inside the
-    // frame that renders it.
-    property bool hidePending: false
-    readonly property bool revealRunning: reveal.running || root.revealPending || root.hidePending
-    // The card is drawn from a cached layer whenever its contents cannot
-    // change: the reveal, the exit, and a drag. A card-sized scene re-raster
-    // costs 60-100 ms here, so a frame that only moves the card must be one
-    // composited quad instead. With motion off there is no frame to save.
-    readonly property bool layerWarm: root.dragging || Math.abs(root.liftY) > 0.5 || (root.revealRunning && root.showMs > 0)
+    readonly property bool layerWarm: root.dragging || Math.abs(root.liftY) > 0.5 || reveal.running
 
     // Keep the grab in the press frame. The layer grows upwards after down;
     // its new height is not pointer travel.
@@ -100,42 +81,20 @@ PanelWindow {
                               : DragGeometry.riseOffset(card.height, root.revealProgress)
     readonly property real cardRestX: Math.max(0, Math.round((root.width - card.width) / 2))
     readonly property real cardX: root.cardRestX + root.liftX
-    // The warm-up pose is the resting pose; the reveal curve then takes over.
-    // Both warm-up frames need real damage, or the window renders nothing and
-    // the layer is paid for inside the first animated frame instead: the open
-    // shows one pixel of the card's top edge, the exit shifts by half a pixel.
-    readonly property real cardNudge: root.hidePending ? 0.5 : 0
-    readonly property real cardY: Math.max(0, root.height - (root.warmPose ? 1 : card.height) - root.liftY + (root.warmPose ? 0 : root.rise) - root.cardNudge)
+    // Leave the top edge inside the surface for the first layer render.
+    readonly property real cardY: Math.max(0, root.height - card.height - root.liftY + Math.min(root.rise, card.height - 1))
     // The card's top as a distance from the shared bottom edge: the gap it
     // rests above, its height and the lift of a drag in progress.
     readonly property real cardTopFromBottom: DragGeometry.cardTopFromBottom(root.gap, card.height, root.liftY)
-
-    function startReveal() {
-        root.revealPending = false;
-        root.warmPose = false;
-        reveal.stop();
-        reveal.from = root.revealProgress;
-        reveal.to = 1;
-        reveal.duration = root.showMs;
-        reveal.start();
-    }
-
-    function maybeStartReveal() {
-        if (!root.revealPending)
-            return;
-        root.startReveal();
-    }
 
     function show() {
         const target = CompositorService.getFocusedScreen();
         if (target)
             root.screen = target;
-        if (root.keyboardVisible && !root.closing && root.revealProgress >= 1)
+        if (root.keyboardVisible && !root.closing)
             return;
         const freshOpen = !root.keyboardVisible;
         root.closing = false;
-        root.hidePending = false;
-        hideFallback.stop();
         root.releaseZone = false;
         root.keyboardVisible = true;
         // The reveal runs on the small surface. Never drop a gesture that is
@@ -151,22 +110,7 @@ PanelWindow {
             root.surfaceHeight = card.naturalHeight;
         if (root.zoneHeight <= 0 && card.naturalHeight > 0)
             root.zoneHeight = card.naturalHeight;
-        if (root.showMs === 0) {
-            reveal.stop();
-            root.revealPending = false;
-            root.warmPose = false;
-            root.revealProgress = 1;
-            return;
-        }
-        // A normal open waits for the first mapped frame; a reversed hide
-        // resumes immediately from its current progress.
-        if (root.revealProgress > 0) {
-            root.startReveal();
-            return;
-        }
-        root.revealPending = true;
-        root.warmPose = true;
-        revealFallback.restart();
+        reveal.moveTo(1, root.reduceMotion);
     }
 
     function releaseReservation() {
@@ -182,48 +126,15 @@ PanelWindow {
             return;
         // The gate must know immediately, a retap during the exit reverses it.
         root.hideStarted(manual !== false);
-        root.revealPending = false;
-        root.warmPose = false;
-        revealFallback.stop();
         root.closing = true;
-        // Reduced motion has no exit animation: close on the same turn instead
-        // of holding the card for the one-frame layer warm-up.
-        if (root.hideMs === 0) {
-            root.hidePending = false;
-            reveal.stop();
-            root.revealProgress = 0;
-            root.closing = false;
-            root.keyboardVisible = false;
-            root.keyboardClosed();
-            return;
-        }
-        // The exit is card-sized. Park the settled card in its layer first:
-        // starting the curve now would spend the whole 160 ms inside the one
-        // frame that renders that layer.
-        root.hidePending = true;
-        hideFallback.restart();
+        reveal.moveTo(0, root.reduceMotion);
     }
 
-    function startHide() {
-        if (!root.hidePending)
-            return;
-        root.hidePending = false;
-        reveal.stop();
-        reveal.from = root.revealProgress;
-        reveal.to = 0;
-        reveal.duration = root.hideMs;
-        reveal.start();
-    }
-
-    NumberAnimation {
+    KeyboardMotion {
         id: reveal
 
-        target: root
-        property: "revealProgress"
-        // Symmetric, and fast enough at both ends that a 180 ms open reads as
-        // one gesture even when the board renders it in a handful of frames.
-        easing.type: Easing.InOutQuad
-
+        surface: card
+        duration: root.closing ? 160 : 180
         onFinished: {
             if (!root.closing)
                 return;
@@ -231,44 +142,6 @@ PanelWindow {
             root.keyboardVisible = false;
             root.keyboardClosed();
         }
-    }
-
-    // QQuickWindow fires this after the animation step of each frame. It gives
-    // the first mapped frame progress 0 instead of starting the animation
-    // while the LazyLoader surface is still unexposed. The timer is only a
-    // fallback for shells where the signal is not introspectable.
-    Connections {
-        target: root.contentItem ? root.contentItem.Window.window : null
-        enabled: target !== null
-        ignoreUnknownSignals: true
-
-        function onAfterAnimating() {
-            root.maybeStartReveal();
-            root.startHide();
-        }
-        function onAfterRendering() {
-            root.maybeStartReveal();
-            root.startHide();
-        }
-    }
-
-    Timer {
-        id: revealFallback
-
-        interval: 16
-        repeat: false
-        onTriggered: root.maybeStartReveal()
-    }
-
-    Timer {
-        id: hideFallback
-
-        // One frame, not two-and-a-half. The render signal starts the exit;
-        // this fallback only covers shells where it is not introspectable, and
-        // a 40 ms fallback visibly held the first close frame.
-        interval: 16
-        repeat: false
-        onTriggered: root.startHide()
     }
 
     function startDrag(sceneX, sceneY) {
@@ -340,6 +213,11 @@ PanelWindow {
             zoneSettle.restart();
         }
 
+        function onResizingChanged() {
+            if (!card.resizing && root.keyboardVisible)
+                zoneSettle.restart();
+        }
+
         // A shrink animates inside the surface that is already tall enough;
         // a grow asked for its target height in onNaturalHeightChanged.
         function onHeightChanged() {
@@ -355,7 +233,7 @@ PanelWindow {
         interval: 180
         repeat: false
         onTriggered: {
-            if (root.dragging || root.adjusting || root.revealRunning || card.naturalHeight <= 0)
+            if (root.dragging || root.adjusting || reveal.running || card.resizing || card.naturalHeight <= 0)
                 return;
             root.zoneHeight = card.naturalHeight;
             root.surfaceHeight = card.naturalHeight;
@@ -484,7 +362,7 @@ PanelWindow {
             pinned: false
             detachReady: root.detachReady
             cached: root.layerWarm
-            interactive: !root.revealRunning
+            interactive: !reveal.running
             availableWidth: Math.max(0, root.width - Theme.spacingL * 2)
             onPinClicked: root.pinRequested()
             onHideClicked: root.hide()

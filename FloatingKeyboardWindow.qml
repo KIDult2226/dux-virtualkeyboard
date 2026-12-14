@@ -35,15 +35,8 @@ PanelWindow {
     signal unpinRequested
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    readonly property int showMs: root.reduceMotion ? 0 : 180
-    readonly property int hideMs: root.reduceMotion ? 0 : 160
-    property real revealProgress: 0
+    readonly property real revealProgress: Math.max(0.01, reveal.progress)
     property bool closing: false
-    property bool revealPending: false
-    // Same one-frame wait as the docked exit: the parked card has to be in its
-    // layer before the first exit frame.
-    property bool hidePending: false
-    readonly property bool revealRunning: reveal.running || root.revealPending || root.hidePending
     // While a finger holds the grip a card-sized halo accepts input, so the
     // pointer can leave the card without the motion stream being cut off.
     property bool dragging: false
@@ -108,25 +101,11 @@ PanelWindow {
         onFinished: root.reportSettled()
     }
 
-    function startReveal() {
-        root.revealPending = false;
-        reveal.stop();
-        reveal.from = root.revealProgress;
-        reveal.to = 1;
-        reveal.duration = root.showMs;
-        reveal.start();
-    }
-
-    function maybeStartReveal() {
-        if (root.revealPending)
-            root.startReveal();
-    }
-
     function show() {
         const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
         if (target)
             root.screen = target;
-        if (root.keyboardVisible && !root.closing && root.revealProgress >= 1)
+        if (root.keyboardVisible && !root.closing)
             return;
         const freshOpen = !root.keyboardVisible;
         if (freshOpen)
@@ -135,21 +114,7 @@ PanelWindow {
         root.keyboardVisible = true;
         // A dragged card is already visible. Replaying the entrance here
         // makes it blink out and regrow under the released finger.
-        root.hidePending = false;
-        hideFallback.stop();
-        if (root.showMs === 0 || (freshOpen && root.seeded)) {
-            reveal.stop();
-            root.revealPending = false;
-            root.revealProgress = 1;
-        } else if (!freshOpen || root.revealProgress > 0) {
-            root.startReveal();
-        } else {
-            // Invisible, but already inside the surface: the first frame then
-            // renders the card into the layer the fade animates.
-            root.revealProgress = 0.01;
-            root.revealPending = true;
-            revealFallback.restart();
-        }
+        reveal.moveTo(1, root.reduceMotion || (freshOpen && root.seeded));
     }
 
     function hide(manual) {
@@ -158,73 +123,15 @@ PanelWindow {
         snap.stop();
         root.reportSettled();
         root.hideStarted(manual !== false);
-        root.revealPending = false;
-        revealFallback.stop();
         root.closing = true;
-        // Reduced motion has no exit animation; do not hold the floating card
-        // for the layer warm-up frame.
-        if (root.hideMs === 0) {
-            root.hidePending = false;
-            reveal.stop();
-            root.revealProgress = 0;
-            root.closing = false;
-            root.keyboardVisible = false;
-            root.keyboardClosed();
-            return;
-        }
-        root.hidePending = true;
-        hideFallback.restart();
+        reveal.moveTo(0, root.reduceMotion);
     }
 
-    function startHide() {
-        if (!root.hidePending)
-            return;
-        root.hidePending = false;
-        reveal.stop();
-        reveal.from = root.revealProgress;
-        reveal.to = 0;
-        reveal.duration = root.hideMs;
-        reveal.start();
-    }
-
-    Connections {
-        target: root.contentItem ? root.contentItem.Window.window : null
-        enabled: target !== null
-        ignoreUnknownSignals: true
-
-        function onAfterAnimating() {
-            root.maybeStartReveal();
-            root.startHide();
-        }
-        function onAfterRendering() {
-            root.maybeStartReveal();
-            root.startHide();
-        }
-    }
-
-    Timer {
-        id: revealFallback
-
-        interval: 16
-        repeat: false
-        onTriggered: root.maybeStartReveal()
-    }
-
-    Timer {
-        id: hideFallback
-
-        interval: 16
-        repeat: false
-        onTriggered: root.startHide()
-    }
-
-    NumberAnimation {
+    KeyboardMotion {
         id: reveal
 
-        target: root
-        property: "revealProgress"
-        easing.type: Easing.InOutQuad
-
+        surface: card
+        duration: root.closing ? 160 : 180
         onFinished: {
             if (!root.closing)
                 return;
@@ -282,8 +189,8 @@ PanelWindow {
         backend: root.backend
         pinned: true
         targetWindow: root
-        cached: root.revealRunning
-        interactive: !root.revealRunning
+        cached: reveal.running
+        interactive: !reveal.running
         availableWidth: root.availableWidth
         onPinClicked: root.unpinRequested()
         onHideClicked: root.hide()

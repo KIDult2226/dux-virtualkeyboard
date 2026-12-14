@@ -16,6 +16,7 @@ ColumnLayout {
 
     property var backend: null
     property real availableWidth: 0
+    property bool resizing: false
 
     readonly property real keySpacing: 6
     readonly property string page: backend ? backend.page : "letters"
@@ -44,7 +45,9 @@ ColumnLayout {
     property real contentScale: 1
 
     function playTransition() {
-        if (root.motionMs === 0) {
+        if (root.motionMs === 0 || root.resizing) {
+            fade.stop();
+            pop.stop();
             root.contentOpacity = 1;
             root.contentScale = 1;
             return;
@@ -79,11 +82,10 @@ ColumnLayout {
         target: root.backend
         enabled: root.backend !== null
 
-        // A layout change resizes the whole card, and the card's layer turns
-        // that resize into one quad per frame; fading the grid too would
-        // re-raster it every frame. A page change keeps its fade.
+        // The page and its new implicit size settle in the same turn. Don't
+        // repaint the cached grid with a second fade during a card resize.
         function onPageChanged() {
-            root.playTransition();
+            Qt.callLater(root.playTransition);
         }
     }
 

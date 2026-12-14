@@ -8,9 +8,9 @@ candidate bar on top of the keys, a Gboard-style split thumb layout with a
 number row on each thumb next to the classic full QWERTY, multi-touch rollover,
 press ripples and haptics. It docks to the bottom of the screen above a
 persistent DMS dock, types into whatever has focus, and pins out into a movable
-window when the docked position is in the way — a large grip on the card moves
-it with touch, pen or mouse, and throwing that grip upwards detaches a docked
-keyboard.
+window when the docked position is in the way. Drag the grip with touch, pen
+or mouse. Pulling a docked keyboard upwards detaches it at the release point;
+on a nearly full-width keyboard, lifting it does not snap it sideways.
 
 ![the docked keyboard](screenshots/docked.png)
 
@@ -272,7 +272,7 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 | Dock on automatic open | off | start each automatic open at the bottom without changing the manual mode |
 | Layout | Full QWERTY | full or split thumb layout |
 | Split centre gap | 8 % | width of the gap between the thumb clusters |
-| Animations | on | key press/rebound, show/hide and layout transitions; off (or DMS reduce-motion) makes them immediate |
+| Animations | on | Key press/rebound, show/hide and layout transitions. Opening, closing and resizing advance after each frame swap. Disable animations or use DMS reduce-motion for immediate changes. |
 | Haptic feedback | on | pulse the vibrator on key press |
 | Haptic strength | 50 % | pulse length on devices with a sysfs vibrator |
 
@@ -318,9 +318,11 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   used for this round are recorded in
   [`docs/tablet-keyboard-notes.md`](docs/tablet-keyboard-notes.md).
 
-On a Lenovo Yoga Tab with the `lenovo-yoga-keyboard` driver, the keyboard
-node stays registered after detaching the cover. Add these bindings to niri
-to refresh the connection state on each edge:
+On a Lenovo Yoga Tab the keyboard node can remain registered even when only
+a magnetic cover is attached. With a driver that exposes `keyboard_online`,
+only keyboard traffic since the last attachment counts. Older drivers can
+report whether the port is powered but cannot distinguish a passive case.
+Add these bindings to niri to refresh the connection state on each edge:
 
 ```kdl
 switch-events {
@@ -339,6 +341,7 @@ keyboard still suppresses automatic opening. Check with
 node --test tests/*.test.mjs   # pure-JS layout, paging, backend, haptics, gate, drag geometry tests
 tests/lint-qml.sh              # qmllint against the shell's import paths
 QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -platform offscreen -input tests/tst_draghandle.qml
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_keyboardmotion.qml
 ```
 
 The QML suites still run under `qmltestrunner`:

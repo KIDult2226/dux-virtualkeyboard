@@ -35,12 +35,7 @@ Rectangle {
     signal dragCanceled
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    // A split/full/page change re-lays out every key and moves the whole
-    // grid, which costs a card-sized scene re-raster (60-100 ms) per frame if
-    // it is drawn live. The card is therefore drawn from its layer while the
-    // frame animates, exactly like the reveal, and the glyphs stay.
-    readonly property int resizeMs: root.reduceMotion ? 0 : 150
-    readonly property bool resizing: widthMotion.running || heightMotion.running
+    readonly property bool resizing: resizeMotion.running
     readonly property real controlsWidth: Theme.spacingM * 2 + 41
     readonly property real keyboardAvailWidth: root.availableWidth > 0 ? Math.max(0, root.availableWidth - root.controlsWidth - Theme.spacingL * 2) : 0
     readonly property real keyboardWidth: keyboard.targetWidth
@@ -51,36 +46,40 @@ Rectangle {
 
     radius: Theme.cornerRadius
     color: Theme.readableSurface
-    layer.enabled: root.cached || (root.resizing && !root.reduceMotion)
+    layer.enabled: root.cached
     border.width: 1
     border.color: Theme.outlineVariant
-    width: root.availableWidth > 0 ? Math.min(root.contentWidth + Theme.spacingL * 2, root.availableWidth) : root.contentWidth + Theme.spacingL * 2
-    height: root.naturalHeight
+    readonly property size desiredSize: Qt.size(root.availableWidth > 0 ? Math.min(root.contentWidth + Theme.spacingL * 2, root.availableWidth) : root.contentWidth + Theme.spacingL * 2, root.naturalHeight)
+    property size startSize: Qt.size(0, 0)
+    property size targetSize: Qt.size(0, 0)
+    property bool initialized: false
+    width: root.startSize.width + (root.targetSize.width - root.startSize.width) * resizeMotion.progress
+    height: root.startSize.height + (root.targetSize.height - root.startSize.height) * resizeMotion.progress
 
-    // Split <-> full, the number row and key scaling change the card size.
-    // While the visual adjust overlay is open the size must track the finger
-    // without lag.
-    Behavior on width {
-        enabled: !(root.backend && root.backend.adjustMode)
-        NumberAnimation {
-            id: widthMotion
-
-            duration: root.resizeMs
-            // Even steps: a front-loaded curve would spend the first frame
-            // past 90% of the distance and leave nothing to show afterwards.
-            easing.type: Easing.InOutCubic
-        }
+    Component.onCompleted: {
+        root.targetSize = root.desiredSize;
+        root.initialized = true;
     }
-    Behavior on height {
-        enabled: !(root.backend && root.backend.adjustMode)
-        NumberAnimation {
-            id: heightMotion
 
-            duration: root.resizeMs
-            // Even steps: a front-loaded curve would spend the first frame
-            // past 90% of the distance and leave nothing to show afterwards.
-            easing.type: Easing.InOutCubic
-        }
+    onDesiredSizeChanged: {
+        if (!root.initialized)
+            return;
+        // Interrupt from the displayed size, not the previous target. While
+        // dragging an adjust handle, the finger directly controls the size.
+        const current = Qt.size(root.width, root.height);
+        const direct = root.reduceMotion || root.cached || root.backend?.adjustMode || !root.Window.window?.visible;
+        root.startSize = current;
+        root.targetSize = root.desiredSize;
+        resizeMotion.phase = 0;
+        resizeMotion.moveTo(1, direct);
+    }
+
+    KeyboardMotion {
+        id: resizeMotion
+
+        surface: root
+        duration: 160
+        phase: 1
     }
 
     // Behind the controls so a key press never starts a move.
@@ -94,9 +93,9 @@ Rectangle {
 
         anchors.centerIn: parent
         width: root.contentWidth
-        // The grid keeps its settled layout while the frame animates around
-        // it; fit it into the frame instead of letting it paint outside, and
-        // let the layer draw it as one scaled quad.
+        // Cache the settled grid, not the changing card bounds. Resizing the
+        // texture itself would allocate and repaint every key on every frame.
+        layer.enabled: root.resizing && !root.cached
         scale: root.resizing ? Math.min(1, (root.width - Theme.spacingL * 2) / Math.max(1, root.contentWidth), (root.height - Theme.spacingL * 2) / Math.max(1, content.implicitHeight)) : 1
         spacing: Theme.spacingM
 
@@ -222,6 +221,7 @@ Rectangle {
 
                     anchors.fill: parent
                     backend: root.backend
+                    resizing: root.resizing
                     availableWidth: root.keyboardAvailWidth
                     // The adjust overlay fades in above the keys; caching the
                     // grid turns those frames into one composited quad
