@@ -69,6 +69,7 @@ PanelWindow {
     // growing under the press and the card being lifted with it.
     property bool dragging: false
     property point dragPressCard: Qt.point(0, 0)
+    property point dragStartScene: Qt.point(0, 0)
     property real dragLastX: 0
     property real liftX: 0
     property real liftY: 0
@@ -185,6 +186,17 @@ PanelWindow {
         root.warmPose = false;
         revealFallback.stop();
         root.closing = true;
+        // Reduced motion has no exit animation: close on the same turn instead
+        // of holding the card for the one-frame layer warm-up.
+        if (root.hideMs === 0) {
+            root.hidePending = false;
+            reveal.stop();
+            root.revealProgress = 0;
+            root.closing = false;
+            root.keyboardVisible = false;
+            root.keyboardClosed();
+            return;
+        }
         // The exit is card-sized. Park the settled card in its layer first:
         // starting the curve now would spend the whole 160 ms inside the one
         // frame that renders that layer.
@@ -243,7 +255,7 @@ PanelWindow {
     Timer {
         id: revealFallback
 
-        interval: 40
+        interval: 16
         repeat: false
         onTriggered: root.maybeStartReveal()
     }
@@ -251,13 +263,17 @@ PanelWindow {
     Timer {
         id: hideFallback
 
-        interval: 40
+        // One frame, not two-and-a-half. The render signal starts the exit;
+        // this fallback only covers shells where it is not introspectable, and
+        // a 40 ms fallback visibly held the first close frame.
+        interval: 16
         repeat: false
         onTriggered: root.startHide()
     }
 
     function startDrag(sceneX, sceneY) {
         root.dragging = true;
+        root.dragStartScene = Qt.point(sceneX, sceneY);
         root.dragLastX = sceneX;
         // Card-local: the surface may grow under this press, and the card's
         // own y then changes with it, so this frame is the invariant one.
@@ -276,7 +292,7 @@ PanelWindow {
         // y moves the card inside the surface; the card-local delta already
         // contains the applied lift, so subtracting it back is exact.
         root.liftY = DragGeometry.liftFromPress(root.dragPressCard.y, sceneY - card.y, root.liftY, 0, root.maxLiftY);
-        root.detachReady = DragGeometry.detachReached(root.liftX, -root.liftY, 36);
+        root.detachReady = DragGeometry.detachFromPress(root.dragStartScene.x, root.dragStartScene.y, sceneX, sceneY, 36);
         card.detachReady = root.detachReady;
     }
 
@@ -286,7 +302,9 @@ PanelWindow {
         root.moveDrag(sceneX, sceneY);
         root.dragging = false;
         if (root.detachReady) {
-            root.detachRequested(card.x, root.cardTopFromBottom);
+            const seed = DragGeometry.detachSeed(sceneX, sceneY, card.width,
+                                                 root.height + root.gap, card.gripHalf);
+            root.detachRequested(seed.left, seed.topFromBottom);
             return;
         }
         root.detachReady = false;

@@ -161,6 +161,17 @@ PanelWindow {
         root.revealPending = false;
         revealFallback.stop();
         root.closing = true;
+        // Reduced motion has no exit animation; do not hold the floating card
+        // for the layer warm-up frame.
+        if (root.hideMs === 0) {
+            root.hidePending = false;
+            reveal.stop();
+            root.revealProgress = 0;
+            root.closing = false;
+            root.keyboardVisible = false;
+            root.keyboardClosed();
+            return;
+        }
         root.hidePending = true;
         hideFallback.restart();
     }
@@ -194,7 +205,7 @@ PanelWindow {
     Timer {
         id: revealFallback
 
-        interval: 40
+        interval: 16
         repeat: false
         onTriggered: root.maybeStartReveal()
     }
@@ -202,7 +213,7 @@ PanelWindow {
     Timer {
         id: hideFallback
 
-        interval: 40
+        interval: 16
         repeat: false
         onTriggered: root.startHide()
     }

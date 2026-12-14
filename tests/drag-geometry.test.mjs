@@ -7,6 +7,8 @@ const Drag = loadQmlJs("drag-geometry.js", [
     "clampPosition",
     "snapToEdges",
     "detachReached",
+    "detachFromPress",
+    "detachSeed",
     "riseOffset",
     "cardTopFromBottom",
     "liftFromPress",
@@ -61,6 +63,36 @@ test("detach requires an upward, mostly vertical drag", () => {
     assert.equal(Drag.detachReached(0, -20, 36), false);
     assert.equal(Drag.detachReached(80, -40, 36), false);
     assert.equal(Drag.detachReached(0, 40, 36), false);
+});
+
+test("detach reads the finger from the press, not the card lift", () => {
+    // The docked surface grows under the press, so a card-local lift can be
+    // large for a 16 px tap. The pointer is the only stable measure.
+    assert.equal(Drag.detachFromPress(100, 500, 100, 484, 36), false, "16 px tap");
+    assert.equal(Drag.detachFromPress(100, 500, 100, 464, 36), true, "36 px is the boundary");
+    assert.equal(Drag.detachFromPress(100, 500, 100, 290, 36), true, "210 px drag");
+    assert.equal(Drag.detachFromPress(100, 500, 100, 465, 36), false, "just below");
+    assert.equal(Drag.detachFromPress(100, 500, 180, 464, 36), false, "mostly horizontal");
+});
+
+test("the floating seed keeps the grip under the released finger", () => {
+    // Measured 2.5x frame: Dock top 979, docked window 661 high with the 16 px
+    // Dock gap, grip centre 22 px below the card top. The pointer is in the
+    // docked window's scene, 41 px below its top.
+    const dockTop = 979;
+    const dockGap = 16;
+    const dockHeight = 661;
+    const gripHalf = 22;
+    const sceneY = 41;
+    const pointerScreenY = dockTop - dockGap - dockHeight + sceneY;
+    const seed = Drag.detachSeed(768, sceneY, 438, dockHeight + dockGap, gripHalf);
+    assert.equal(seed.left, 549, "card is centred under the finger");
+    assert.equal(dockTop - seed.topFromBottom, pointerScreenY - gripHalf,
+                 "floating card top is exactly gripHalf above the finger");
+    // The same seed in the floating window's own frame (979 high, Dock top 0).
+    const floatingCardTop = dockTop - seed.topFromBottom;
+    const floatingGrip = floatingCardTop + gripHalf;
+    assert.equal(floatingGrip, pointerScreenY, "grip lands on the finger");
 });
 
 test("the card starts clipped by the surface edge and ends flush", () => {

@@ -47,6 +47,28 @@ function detachReached(dx, dy, threshold) {
     return up >= distance && up >= Math.abs(Number(dx) || 0);
 }
 
+// The detach decision uses the finger's travel from the press, not the card
+// lift. The docked surface grows under the press, so a card-local lift can
+// exceed the threshold for a short tap; LatinIME/HeliBoard track the pointer
+// start and current position for the same reason.
+function detachFromPress(startX, startY, pointX, pointY, threshold) {
+    return detachReached(Number(pointX) - Number(startX),
+                         Number(pointY) - Number(startY), threshold);
+}
+
+// Seed the floating card so the grip stays under the released finger. The
+// docked and floating windows share the Dock-top frame: windowHeight is the
+// distance from that edge to the docked window's top (window height + gap),
+// pointY is the scene pointer, and gripHalf is the distance from the card top
+// to the grip centre (the DragHandle's height / 2). The floating window's
+// cardTop is height - seed.topFromBottom, so this keeps the grip on the finger.
+function detachSeed(pointX, pointY, cardWidth, windowHeight, gripHalf) {
+    return {
+        left: Math.round((Number(pointX) || 0) - Math.max(0, Number(cardWidth) || 0) / 2),
+        topFromBottom: Math.round((Number(windowHeight) || 0) - ((Number(pointY) || 0) - (Number(gripHalf) || 0)))
+    };
+}
+
 // --- Docked reveal ---------------------------------------------------------
 //
 // The docked window keeps its surface exactly on the card's block and never
