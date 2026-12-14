@@ -54,3 +54,20 @@ function seededPosition(pointX, pointY, cardWidth, cardHeight, screenWidth, scre
                          Number(pointY) - grip,
                          cardWidth, cardHeight, screenWidth, screenHeight);
 }
+
+// One decision per drag update. Expanding the docked surface happens only
+// after a small travel (so a tap does not turn the whole screen into an input
+// region), and detaching is only possible once it is expanded.
+function dragPlan(start, current, expanded, threshold) {
+    var dx = Number(current.x) - Number(start.x);
+    var dy = Number(current.y) - Number(start.y);
+    var distance = Math.sqrt(dx * dx + dy * dy);
+    if (!isFinite(distance))
+        distance = 0;
+    return {
+        dx: dx,
+        dy: dy,
+        expand: expanded !== true && distance >= 6,
+        detach: expanded === true && detachReached(dx, dy, threshold)
+    };
+}

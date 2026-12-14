@@ -19,6 +19,7 @@ Item {
     signal dragStarted
     signal moved(real dx, real dy)
     signal dragFinished
+    signal dragCanceled
 
     implicitWidth: 200
     implicitHeight: 44
@@ -26,30 +27,44 @@ Item {
 
     property bool _dragging: false
     property point _lastScene: Qt.point(0, 0)
+    // Latest pointer position in scene coordinates; the release point is what
+    // the detach uses, so a stationary finger still lands where it is.
+    property point scenePoint: Qt.point(0, 0)
 
-    function beginAt(scenePoint) {
+    function beginAt(point) {
         if (!root.enabled || root._dragging)
             return;
         root._dragging = true;
-        root._lastScene = scenePoint;
+        root._lastScene = point;
+        root.scenePoint = point;
         root.dragStarted();
     }
 
-    function updateAt(scenePoint) {
+    function updateAt(point) {
         if (!root._dragging)
             return;
-        const dx = scenePoint.x - root._lastScene.x;
-        const dy = scenePoint.y - root._lastScene.y;
-        root._lastScene = scenePoint;
+        root.scenePoint = point;
+        const dx = point.x - root._lastScene.x;
+        const dy = point.y - root._lastScene.y;
+        root._lastScene = point;
         if (dx !== 0 || dy !== 0)
             root.moved(dx, dy);
     }
 
-    function endDrag() {
+    function endDrag(point) {
+        if (!root._dragging)
+            return;
+        if (point !== undefined)
+            root.scenePoint = point;
+        root._dragging = false;
+        root.dragFinished();
+    }
+
+    function cancelDrag() {
         if (!root._dragging)
             return;
         root._dragging = false;
-        root.dragFinished();
+        root.dragCanceled();
     }
 
     Rectangle {
@@ -103,8 +118,8 @@ Item {
             if (mouseArea.pressed)
                 root.updateAt(root.mapToItem(null, mouse.x, mouse.y));
         }
-        onReleased: root.endDrag()
-        onCanceled: root.endDrag()
+        onReleased: mouse => root.endDrag(root.mapToItem(null, mouse.x, mouse.y))
+        onCanceled: root.cancelDrag()
     }
 
     MultiPointTouchArea {
@@ -121,7 +136,12 @@ Item {
             if (touchPoints.length > 0)
                 root.updateAt(root.mapToItem(null, touchPoints[0].x, touchPoints[0].y));
         }
-        onReleased: root.endDrag()
-        onCanceled: root.endDrag()
+        onReleased: touchPoints => {
+            if (touchPoints.length > 0)
+                root.endDrag(root.mapToItem(null, touchPoints[0].x, touchPoints[0].y));
+            else
+                root.endDrag();
+        }
+        onCanceled: root.cancelDrag()
     }
 }

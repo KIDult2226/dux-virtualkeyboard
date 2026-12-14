@@ -18,6 +18,8 @@ PluginComponent {
     // Global logical point of a docked-grip detach, consumed once by the
     // floating window when it appears. (-1,-1) means "center as usual".
     property point floatingSeed: Qt.point(-1, -1)
+    // Last settled floating-card top-left, restored on the next floating open.
+    property point floatingHome: Qt.point(-1, -1)
 
     // Typed views onto the LazyLoader payloads: `item` is a plain QObject, so
     // these casts are what let show()/hide()/keyboardVisible type-check.
@@ -171,6 +173,10 @@ PluginComponent {
                 Qt.callLater(root.switchWindowMode);
             }
             onDetachRequested: (x, y) => root.detachToFloat(x, y)
+            onHideStarted: (manual) => {
+                if (manual)
+                    ShowGate.requestManualClose(root.showGate);
+            }
             onKeyboardClosed: root.finishClose()
         }
     }
@@ -184,9 +190,16 @@ PluginComponent {
         FloatingKeyboardWindow {
             backend: keyboardBackend
             seedPoint: root.floatingSeed
+            restorePoint: root.floatingHome
+            onPositionSettled: (x, y) => root.floatingHome = Qt.point(x, y)
+            onSeedConsumed: root.floatingSeed = Qt.point(-1, -1)
             onUnpinRequested: {
                 root.pinned = false;
                 Qt.callLater(root.switchWindowMode);
+            }
+            onHideStarted: (manual) => {
+                if (manual)
+                    ShowGate.requestManualClose(root.showGate);
             }
             onKeyboardClosed: root.finishClose()
         }
@@ -244,10 +257,14 @@ PluginComponent {
     }
 
     function closeKeyboardNow() {
+        // Programmatic closes pass manual=false: the gate has already been
+        // updated by whatever asked for the close (focus loss, hotplug, or the
+        // manual IPC path). Only a hide started by the card's own button /
+        // Escape marks an extra manual dismissal.
         if (root.dockedWindow?.keyboardVisible)
-            root.dockedWindow.hide();
+            root.dockedWindow.hide(false);
         else if (root.floatingWindow?.keyboardVisible)
-            root.floatingWindow.hide();
+            root.floatingWindow.hide(false);
         else
             root.finishClose();
     }

@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import qs.Common
 import qs.Widgets
 import qs.DCommon.Widgets
-import "drag-geometry.js" as DragGeometry
 
 StyledRect {
     id: root
@@ -15,17 +14,14 @@ StyledRect {
     // Width of the surface the card may occupy; 0 means "size to content".
     property real availableWidth: 0
 
-    // Accumulated docked-grip drag; once it becomes an upward throw the card
-    // asks the daemon to hand it over to the floating surface.
-    property real detachDx: 0
-    property real detachDy: 0
-    property bool detachArmed: false
-
     signal pinClicked
     signal hideClicked
-    signal detachRequested(real sceneX, real sceneY)
-    signal dragStarted
-    signal dragFinished
+    // Docked-grip drag, in scene coordinates. The window decides when to
+    // expand the surface for a continuous preview and when to detach.
+    signal dragStarted(real sceneX, real sceneY)
+    signal dragMoved(real sceneX, real sceneY)
+    signal dragFinished(real sceneX, real sceneY)
+    signal dragCanceled
 
     readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
     readonly property int motionMs: root.reduceMotion ? 0 : 150
@@ -88,33 +84,31 @@ StyledRect {
                 textColor: Theme.surfaceVariantText
 
                 onDragStarted: {
-                    root.detachDx = 0;
-                    root.detachDy = 0;
-                    root.detachArmed = false;
-                    if (root.targetWindow)
+                    if (root.targetWindow) {
                         root.targetWindow.beginDrag();
-                    root.dragStarted();
+                        return;
+                    }
+                    root.dragStarted(grip.scenePoint.x, grip.scenePoint.y);
                 }
                 onMoved: (dx, dy) => {
                     if (root.targetWindow) {
                         root.targetWindow.moveBy(dx, dy);
                         return;
                     }
-                    root.detachDx += dx;
-                    root.detachDy += dy;
-                    if (!root.detachArmed && DragGeometry.detachReached(root.detachDx, root.detachDy, 36)) {
-                        root.detachArmed = true;
-                        const centre = grip.mapToItem(null, grip.width / 2, grip.height / 2);
-                        root.detachRequested(centre.x, centre.y);
-                    }
+                    root.dragMoved(grip.scenePoint.x, grip.scenePoint.y);
                 }
                 onDragFinished: {
-                    root.detachDx = 0;
-                    root.detachDy = 0;
-                    root.detachArmed = false;
+                    if (root.targetWindow) {
+                        root.targetWindow.endDrag();
+                        return;
+                    }
+                    root.dragFinished(grip.scenePoint.x, grip.scenePoint.y);
+                }
+                onDragCanceled: {
                     if (root.targetWindow)
                         root.targetWindow.endDrag();
-                    root.dragFinished();
+                    else
+                        root.dragCanceled();
                 }
             }
         }

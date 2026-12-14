@@ -15,8 +15,16 @@ PanelWindow {
     property bool keyboardVisible: false
     // Global logical point the card was detached from (or -1,-1).
     property point seedPoint: Qt.point(-1, -1)
+    // Last card top-left from a previous open; used when this is a normal
+    // floating open rather than a fresh detach.
+    property point restorePoint: Qt.point(-1, -1)
 
     signal keyboardClosed
+    signal hideStarted(bool manual)
+    // Card top-left in global logical coordinates, after a snap, a seed, a
+    // restore or a rotation clamp. The daemon remembers it for the next open.
+    signal positionSettled(real x, real y)
+    signal seedConsumed()
     // Pin clicked while floating: hand back to the daemon to close this
     // window and reopen the docked PanelWindow variant.
     signal unpinRequested
@@ -37,6 +45,16 @@ PanelWindow {
     property real offsetX: 0
     property real offsetY: 0
     property bool seedPending: false
+    property bool restorePending: false
+
+    readonly property real screenX: root.screen && root.screen.x !== undefined ? root.screen.x : 0
+    readonly property real screenY: root.screen && root.screen.y !== undefined ? root.screen.y : 0
+
+    function reportSettled() {
+        if (root.dragging || !root.keyboardVisible || card.width <= 0 || root.seedPending || root.restorePending)
+            return;
+        root.positionSettled(root.screenX + card.x, root.screenY + card.y);
+    }
 
     function beginDrag() {
         root.dragging = true;
@@ -57,6 +75,7 @@ PanelWindow {
         const snapped = DragGeometry.snapToEdges(card.x, card.y, card.width, card.height, root.width, root.height, 24);
         root.offsetX = snapped.x - root.initialLeft;
         root.offsetY = snapped.y - root.initialTop;
+        root.reportSettled();
     }
 
     // Rotation, split/full and the number row all change the usable area.
@@ -64,6 +83,7 @@ PanelWindow {
         const next = DragGeometry.clampPosition(card.x, card.y, card.width, card.height, root.width, root.height);
         root.offsetX = next.x - root.initialLeft;
         root.offsetY = next.y - root.initialTop;
+        root.reportSettled();
     }
 
     function applySeedIfReady() {
@@ -78,6 +98,19 @@ PanelWindow {
                                                    card.width, card.height, root.width, root.height, 22);
         root.offsetX = seeded.x - root.initialLeft;
         root.offsetY = seeded.y - root.initialTop;
+        root.seedConsumed();
+        root.reportSettled();
+    }
+
+    function applyRestoreIfReady() {
+        if (!root.restorePending || card.width <= 0 || root.restorePoint.x < 0 || root.restorePoint.y < 0)
+            return;
+        root.restorePending = false;
+        const restored = DragGeometry.clampPosition(root.restorePoint.x - root.screenX, root.restorePoint.y - root.screenY,
+                                                    card.width, card.height, root.width, root.height);
+        root.offsetX = restored.x - root.initialLeft;
+        root.offsetY = restored.y - root.initialTop;
+        root.reportSettled();
     }
 
     function show() {
@@ -96,12 +129,16 @@ PanelWindow {
         if (root.seedPoint.x >= 0 && root.seedPoint.y >= 0) {
             root.seedPending = true;
             root.applySeedIfReady();
+        } else if (root.restorePoint.x >= 0 && root.restorePoint.y >= 0) {
+            root.restorePending = true;
+            root.applyRestoreIfReady();
         }
     }
 
-    function hide() {
+    function hide(manual) {
         if (!root.keyboardVisible || root.closing)
             return;
+        root.hideStarted(manual !== false);
         root.closing = true;
         reveal.stop();
         reveal.from = root.revealProgress;
@@ -131,10 +168,12 @@ PanelWindow {
     onWidthChanged: {
         root.reclamp();
         root.applySeedIfReady();
+        root.applyRestoreIfReady();
     }
     onHeightChanged: {
         root.reclamp();
         root.applySeedIfReady();
+        root.applyRestoreIfReady();
     }
 
     visible: keyboardVisible

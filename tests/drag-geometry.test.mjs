@@ -7,7 +7,8 @@ const Drag = loadQmlJs("drag-geometry.js", [
     "clampPosition",
     "snapToEdges",
     "detachReached",
-    "seededPosition"
+    "seededPosition",
+    "dragPlan"
 ]);
 
 test("clamp keeps values in range and survives NaN", () => {
@@ -63,4 +64,26 @@ test("seededPosition puts the grip under the finger and stays on screen", () => 
     assert.deepEqual(Drag.seededPosition(500, 600, 400, 300, 1000, 800, 22), { x: 300, y: 500 });
     assert.deepEqual(Drag.seededPosition(10, 10, 400, 300, 1000, 800, 22), { x: 0, y: 0 });
     assert.deepEqual(Drag.seededPosition(990, 790, 400, 300, 1000, 800, 22), { x: 600, y: 500 });
+});
+
+test("dragPlan expands only after a small travel", () => {
+    let p = Drag.dragPlan({x: 100, y: 100}, {x: 103, y: 100}, false, 36);
+    assert.equal(p.expand, false);
+    assert.equal(p.detach, false);
+    p = Drag.dragPlan({x: 100, y: 100}, {x: 107, y: 100}, false, 36);
+    assert.equal(p.expand, true);
+    assert.equal(p.detach, false);
+});
+
+test("dragPlan detaches only once expanded and thrown upward", () => {
+    const start = {x: 100, y: 300};
+    let p = Drag.dragPlan(start, {x: 104, y: 260}, true, 36);
+    assert.equal(p.detach, true);
+    assert.equal(p.dy, -40);
+    p = Drag.dragPlan(start, {x: 104, y: 260}, false, 36);
+    assert.equal(p.detach, false, "the first update expands, it does not detach");
+    p = Drag.dragPlan(start, {x: 104, y: 340}, true, 36);
+    assert.equal(p.detach, false, "downward drag collapses");
+    p = Drag.dragPlan(start, {x: 180, y: 300}, true, 36);
+    assert.equal(p.detach, false, "horizontal drag is not a detach");
 });

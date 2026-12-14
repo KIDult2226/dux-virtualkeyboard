@@ -67,3 +67,31 @@ This file records what was borrowed and what was deliberately not copied.
    show/hide, with reduce-motion off.
 5. Docked inset: one reservation above a permanent dock, none for auto-hide.
 6. Verification: Node tests, qmllint, offscreen QML execution, qmltestrunner.
+
+## Round 2: real Wayland corrections
+
+- **Hide-start semantics.** A hide button now tells the gate at the start of
+  the exit animation, not after it. A real retap in those ~110ms clears the
+  dismissal and calls `show()` on the still-alive surface, which cancels the
+  animation; the old finish cannot close the revived board. Programmatic
+  closes (focus loss, hotplug, the daemon's manual IPC path which already
+  updated the gate) pass `manual=false` and do not mark an extra dismissal.
+- **Input region.** The docked surface used to be a full-width rectangle with
+  a dock-sized transparent inset, and the whole rectangle took input. It now
+  masks to the card; only a detach drag expands the surface/mask, and only
+  until release. The transparent area no longer blocks the dock or the app.
+- **Double reservation removed.** Smithay's `LayerMap::arrange` iterates
+  exclusive surfaces and shrinks its remaining zone before positioning each
+  one, so a bottom keyboard is placed above an already-reserved bottom dock.
+  Calling `SettingsData.dockReservationForEdge(screen, "bottom")` (signature
+  verified: ShellScreen + side string) and adding the inset to the surface
+  reserved the dock twice. The keyboard surface is now card + its own padding.
+- **Continuous detach.** The old code destroyed the surface at 36px and
+  seeded the new one from the unmoved grip centre. Now the same surface
+  expands to a temporary full-screen overlay after 6px of travel, a preview
+  follows the finger, the original touch lives until release/cancel, and the
+  floating card lands at the release point. The expanded mask is dropped on
+  release/collapse, so it is never a long-lived full-screen input region.
+- **Floating memory.** The settled card top-left is reported to the daemon
+  and restored on the next floating open; every reclamp (rotation, size
+  change) updates it. A fresh detach seed wins once, then is cleared.

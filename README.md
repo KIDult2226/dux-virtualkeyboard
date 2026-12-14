@@ -56,10 +56,12 @@ data and are also editable in the plugin settings page.
 The docked keyboard sits **above** a persistent DMS dock and reserves the
 bottom of the screen through its layer surface's `exclusiveZone`, so niri
 shrinks the tiled area instead of letting the keyboard cover the focused input
-line. The dock's own reservation is folded into that one zone (`iconSize +
-spacing * 2 + margin` for a permanent dock); an auto-hidden dock adds nothing,
-so there is never a second empty strip. The floating variant keeps
-`exclusiveZone` at 0 and stays an overlay.
+line. Smithay arranges exclusive surfaces in order inside the remaining zone
+(`LayerMap::arrange`), so a bottom keyboard is placed above an already
+reserved bottom dock; the plugin does **not** add the dock thickness a second
+time. The dock stays visible and touchable below, and the keyboard surface's
+input region is only its card (the transparent padding passes through). The
+floating variant keeps `exclusiveZone` at 0 and stays an overlay.
 Enable **Dock on automatic open** (`dockOnAutoShow`) to reserve space for
 the editor even if you normally use a floating keyboard. The pin button
 still works during editing. Automatic docking does not change where the
@@ -210,10 +212,16 @@ Use the wide grip at the top of the card to move a floating keyboard with
 touch, pen or mouse; it is a real drag handler (not a synthesized mouse click),
 the whole surface accepts input while the grip is held, and the card is
 clamped to the screen on rotation and after a split/full size change. Release
-near an edge to snap to it. On the docked card the same grip detaches it: drag
-up past 36 px and it becomes a floating card at the finger. In adjustment mode
-you can also drag inside the frame. The panel is a non-focusing layer surface,
-not a tiled application window.
+near an edge to snap to it. The floating card remembers its last position and
+reopens there. On the docked card the same grip detaches it: after a small
+movement the surface expands only for the rest of that drag, a preview follows
+your finger, and the original touch stays alive until release. Release above
+36 px and the floating card appears at the release point, not at the old grip
+centre; release lower and the docked card simply returns. The transparent area
+of the docked surface never takes input: only the card is in its input region
+(the whole surface is used only during that drag). In adjustment mode you can
+also drag inside the frame. The panel is a non-focusing layer surface, not a
+tiled application window.
 
 Keys start their press colour/ripple on touch-down and spring back on release;
 show/hide, layout/split switches and the adjust overlay use short real
@@ -283,6 +291,9 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   keyboard. Closing it by hand during an edit suppresses further automatic
   opens for that same edit; a fresh activation can open it again. Hotplug is
   event-driven (`udevadm monitor`), never polled, and startup opens nothing.
+  The hide button marks the manual close as soon as the exit animation starts,
+  so a retap during those ~110 ms reverses it instead of being swallowed; the
+  old window's finish cannot close the revived one.
 - Dux also offers `NiriService.textInputRetapped()` (no arguments) when the
   same text field is tapped again with a real touch or primary click. The
   plugin consumes it through a `Connections` with `ignoreUnknownSignals`, so

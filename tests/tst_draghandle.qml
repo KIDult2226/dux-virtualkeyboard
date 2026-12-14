@@ -17,6 +17,7 @@ TestCase {
 
     property int started: 0
     property int finished: 0
+    property int canceled: 0
     property real totalDx: 0
     property real totalDy: 0
 
@@ -28,6 +29,7 @@ TestCase {
         label: "grip"
         onDragStarted: testCase.started++
         onDragFinished: testCase.finished++
+        onDragCanceled: testCase.canceled++
         onMoved: (dx, dy) => {
             testCase.totalDx += dx;
             testCase.totalDy += dy;
@@ -37,6 +39,7 @@ TestCase {
     function init() {
         testCase.started = 0;
         testCase.finished = 0;
+        testCase.canceled = 0;
         testCase.totalDx = 0;
         testCase.totalDy = 0;
         handle.enabled = true;
@@ -66,6 +69,23 @@ TestCase {
         compare(testCase.totalDx, 0);
         handle.endDrag();
         compare(testCase.finished, 0);
+    }
+
+    function test_releaseUsesTheFinalPointerPoint() {
+        handle.beginAt(Qt.point(10, 10));
+        handle.updateAt(Qt.point(30, 20));
+        handle.endDrag(Qt.point(40, 30));
+        compare(handle.scenePoint.x, 40);
+        compare(handle.scenePoint.y, 30);
+        compare(testCase.finished, 1);
+    }
+
+    function test_cancelDoesNotFinish() {
+        handle.beginAt(Qt.point(10, 10));
+        handle.cancelDrag();
+        compare(testCase.started, 1);
+        compare(testCase.finished, 0);
+        compare(testCase.canceled, 1);
     }
 
     function test_disabledHandleIgnoresDrag() {
