@@ -57,7 +57,19 @@ Item {
                     [ "$online" = 1 ] && continue
                 else
                     read -r power rest < "$port/statistics"
-                    [ "$power" = powered=0 ] || continue
+                    if [ "$power" = powered=0 ]; then
+                        readlink -f "$port"/input/input*
+                        continue
+                    fi
+                    # Older kernels report powered=1 for a passive magnetic
+                    # cover too. A real keyboard sends the 0x16 heartbeat
+                    # (~400 ms); no progress over 1.5 s means no keyboard.
+                    sync1=$(sed -n 's/.* sync=\\([0-9][0-9]*\\).*/\\1/p' "$port/statistics")
+                    sleep 1.5
+                    sync2=$(sed -n 's/.* sync=\\([0-9][0-9]*\\).*/\\1/p' "$port/statistics")
+                    if [ -n "$sync1" ] && [ -n "$sync2" ] && [ "$sync2" -gt "$sync1" ]; then
+                        continue
+                    fi
                 fi
                 readlink -f "$port"/input/input*
             done
