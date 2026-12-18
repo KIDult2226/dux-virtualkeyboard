@@ -1,3 +1,18 @@
+> [!IMPORTANT]
+> **Y900 / 8E (SM8750) fork modifications** — maintained by [KIDult2226](https://github.com/KIDult2226) · part of the [Y900 / TB522FU Linux porting hub](https://github.com/KIDult2226/y900-porting).
+>
+> **通用 / Universal**
+> - Tablet virtual keyboard: docked/floating modes, split numeric row, drag-to-detach, resize, manual dismiss persistence, Fcitx5 candidate bar/paging, WeTypeX Shift toggle, reduce-motion transitions.
+> - Physical keyboard detection and automatic soft-keyboard suppression without disabling manual summon.
+>
+> **Y900 / 8E (SM8750) 专用 / specific**
+> - Y900 magnetic keyboard reports power-only nodes when detached; `keyboard_online` distinguishes cover vs communicating keyboard. 3x HiDPI and touch hotplug/drag validated on Y900.
+> - Y900 package `dux-plugin-virtualkeyboard-0.0.0.r41.g5674f038-9-aarch64`.
+>
+> **Branch**: `integration/desktop` · **Release**: [`y900-20261218`](https://github.com/KIDult2226/dux-virtualkeyboard/releases/tag/y900-20261218) · Own Dux plugin repository.
+
+---
+
 # virtualKeyboard
 
 A tablet-grade on-screen keyboard for
