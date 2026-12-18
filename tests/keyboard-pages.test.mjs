@@ -19,6 +19,18 @@ function collectKeys(rows) {
     return rows.reduce((all, row) => all.concat(row), []);
 }
 
+function signature(key) {
+    return JSON.stringify([
+        key.keytype,
+        key.label,
+        key.keycode || 0,
+        key.page || "",
+        key.text || "",
+        key.labelShift || "",
+        key.shift === true
+    ]);
+}
+
 test("page cycle reaches every page and comes back to letters", () => {
     assert.deepEqual(pages.PAGES, ["letters", "numbers", "symbols", "cjk", "math", "emoji"]);
     assert.equal(pages.nextPage("letters"), "numbers");
@@ -47,13 +59,13 @@ test("page switch keys advertise the page they open", () => {
     assert.equal(pages.pageLabel("cjk"), "，。");
 });
 
-test("numeric and symbol pages exist and do not depend on the letters layout", () => {
-    for (const page of ["numbers", "symbols"]) {
+test("full pages are independent of the letters layout", () => {
+    for (const page of NON_LETTER_PAGES) {
         const full = pages.pageRows(page, "full");
-        const split = pages.pageRows(page, "split");
-        assert.ok(full.length > 0, `${page} page missing in full mode`);
-        assert.equal(full.length, split.length, `${page} page must not depend on the letters layout`);
-        assert.deepEqual(labels(full), labels(split));
+        assert.deepEqual(labels(full), labels(pages.rowsFor(page)));
+        assert.deepEqual(labels(pages.rowsFor(page, "full")), labels(full));
+        assert.deepEqual(labels(pages.pageRows(page, "split")), []);
+        assert.deepEqual(labels(pages.pageRows(page, "split", "full")), []);
     }
     assert.deepEqual(labels(pages.pageRows("numbers", "full"))[0], ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
     assert.deepEqual(labels(pages.pageRows("symbols", "full"))[0], ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]);
@@ -62,39 +74,97 @@ test("numeric and symbol pages exist and do not depend on the letters layout", (
 
 test("letters page is owned by the layout mode, not by the page table", () => {
     assert.deepEqual(pages.rowsFor("letters"), []);
+    assert.deepEqual(pages.rowsFor("letters", "left"), []);
+    assert.deepEqual(pages.rowsFor("letters", "right"), []);
     assert.deepEqual(pages.pageRows("letters", "full"), []);
-    assert.deepEqual(pages.pageRows("letters", "split"), []);
+    assert.deepEqual(pages.pageRows("letters", "split", "left"), []);
     assert.deepEqual(pages.pageRows("numbers", "tablet"), []);
 });
 
-test("every non-letter page can return to letters and step to the next page", () => {
+test("split pages divide every row between sides with no key lost or reordered", () => {
     for (const page of NON_LETTER_PAGES) {
-        for (const mode of ["full", "split"]) {
-            const rows = pages.pageRows(page, mode);
-            assert.ok(rows.length > 0, `${page} page missing in ${mode} mode`);
-            const keys = collectKeys(rows);
-            const back = keys.find(key => key.keytype === "page" && key.page === "letters");
-            assert.ok(back, `${page} page has no way back to letters`);
-            assert.equal(back.label, "ABC");
-            assert.ok(keys.some(key => key.keytype === "page" && key.page === pages.nextPage(page)), `${page} page cannot reach the next page`);
-            assert.ok(keys.some(key => key.label === "Backspace"));
-            assert.ok(keys.some(key => key.label === "Enter"));
+        const full = pages.pageRows(page, "full");
+        const left = pages.pageRows(page, "split", "left");
+        const right = pages.pageRows(page, "split", "right");
+        assert.equal(left.length, full.length, `${page}: left row count`);
+        assert.equal(right.length, full.length, `${page}: right row count`);
+
+        for (let r = 0; r < full.length - 1; ++r) {
+            assert.deepEqual(
+                left[r].concat(right[r]).map(key => key.label),
+                full[r].map(key => key.label),
+                `${page} row ${r} split order`
+            );
+            assert.deepEqual(
+                left[r].map(signature).concat(right[r].map(signature)),
+                full[r].map(signature),
+                `${page} row ${r} split descriptors`
+            );
+            assert.ok(left[r].length > 0 && right[r].length > 0, `${page} row ${r} missing a side`);
         }
+
+        // Bottom row: page keys + comma on the left, space half on both
+        // sides, period/backspace/enter on the right.
+        const fullBottom = full[full.length - 1];
+        const leftBottom = left[left.length - 1];
+        const rightBottom = right[right.length - 1];
+        assert.deepEqual(leftBottom.map(signature), [
+            fullBottom[0], fullBottom[1], fullBottom[2]
+        ].map(signature).concat([leftBottom[3]].map(signature)));
+        assert.deepEqual(rightBottom.slice(1).map(signature), [
+            fullBottom[4], fullBottom[5], fullBottom[6]
+        ].map(signature));
+        assert.equal(leftBottom[3].shape, "space");
+        assert.equal(leftBottom[3].keycode, 57);
+        assert.equal(leftBottom[3].spaceHalf, "left");
+        assert.equal(rightBottom[0].shape, "space");
+        assert.equal(rightBottom[0].keycode, 57);
+        assert.equal(rightBottom[0].spaceHalf, "right");
+        assert.equal(leftBottom.length + rightBottom.length, fullBottom.length + 1, "one extra space half");
+    }
+});
+
+test("every split page stays usable and escapable from either half", () => {
+    for (const page of NON_LETTER_PAGES) {
+        for (const side of ["left", "right"]) {
+            const rows = pages.pageRows(page, "split", side);
+            assert.ok(rows.length > 0, `${page} page missing in ${side} half`);
+            const keys = collectKeys(rows);
+            assert.ok(keys.some(key => key.shape === "space" && key.keycode === 57), `${page}/${side} lost Space`);
+        }
+        const combined = collectKeys(pages.pageRows(page, "split", "left").concat(pages.pageRows(page, "split", "right")));
+        assert.ok(combined.some(key => key.keytype === "page" && key.page === "letters"), `${page} split has no way back to letters`);
+        assert.ok(combined.some(key => key.keytype === "page" && key.page === pages.nextPage(page)), `${page} split cannot reach the next page`);
+        assert.ok(combined.some(key => key.label === "Backspace"), `${page} split lost Backspace`);
+        assert.ok(combined.some(key => key.label === "Enter"), `${page} split lost Enter`);
+        const back = combined.find(key => key.keytype === "page" && key.page === "letters");
+        assert.equal(back.label, "ABC");
+        const next = combined.find(key => key.keytype === "page" && key.page === pages.nextPage(page));
+        assert.ok(next, `${page} split lost next-page key`);
     }
 });
 
 test("every key is either a real keycode, a text key, or a page target", () => {
     for (const page of NON_LETTER_PAGES) {
-        for (const key of collectKeys(pages.rowsFor(page))) {
-            if (key.keytype === "page") {
-                assert.ok(pages.PAGES.includes(key.page), `page key target ${key.page} is not a page`);
-                continue;
+        const variants = [
+            pages.rowsFor(page),
+            pages.rowsFor(page, "full"),
+            pages.rowsFor(page, "left"),
+            pages.rowsFor(page, "right")
+        ];
+        for (const variant of variants) {
+            for (const key of collectKeys(variant)) {
+                if (key.keytype === "page") {
+                    assert.ok(pages.PAGES.includes(key.page), `page key target ${key.page} is not a page`);
+                    continue;
+                }
+                if (key.keytype === "text") {
+                    assert.ok(typeof key.text === "string" && key.text.length > 0, `text key ${key.label} has no text`);
+                    continue;
+                }
+                assert.ok(Number.isInteger(key.keycode) && key.keycode > 0 && key.keycode < 256, `bad keycode on ${key.label}`);
+                assert.notEqual(key.keycode, 58);
             }
-            if (key.keytype === "text") {
-                assert.ok(typeof key.text === "string" && key.text.length > 0, `text key ${key.label} has no text`);
-                continue;
-            }
-            assert.ok(Number.isInteger(key.keycode) && key.keycode > 0 && key.keycode < 256, `bad keycode on ${key.label}`);
         }
     }
 });
@@ -121,8 +191,6 @@ test("CJK page sends fullwidth punctuation through real keystrokes", () => {
     const labelsInPage = keys.map(key => key.label);
     for (const glyph of ["，", "。", "？", "！", "、", "；", "：", "“", "”", "（", "）", "《", "》"])
         assert.ok(labelsInPage.includes(glyph), `CJK page is missing ${glyph}`);
-    // Glyphs a US keymap only produces with Shift must say so; the plain ones
-    // must not hold Shift, or the IME would receive the wrong punctuation.
     const bang = keys.find(key => key.label === "！");
     assert.equal(bang.shift, true);
     assert.equal(bang.keycode, 2);

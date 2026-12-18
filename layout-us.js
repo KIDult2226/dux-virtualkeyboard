@@ -1,9 +1,10 @@
 .pragma library
 
-// US QWERTY, full layout including the function row. Keycodes are Linux
-// input-event-codes (see /usr/include/linux/input-event-codes.h), the same
-// ones ydotool expects. Ported from end-4/dots-hyprland's layouts.js
-// "English (US)" entry.
+// US QWERTY full layout, including the function row and desktop shortcuts.
+// Keycodes are Linux input-event-codes (see
+// /usr/include/linux/input-event-codes.h), the same ones ydotool expects.
+// Ported from end-4/dots-hyprland's layouts.js "English (US)" entry, with an
+// independent Caps key placed directly above left Shift.
 
 var rows = [
     [
@@ -56,8 +57,7 @@ var rows = [
         {keytype: "normal", label: "\\", labelShift: "|", shape: "expand", keycode: 43}
     ],
     [
-        {keytype: "spacer", label: "", shape: "empty"},
-        {keytype: "spacer", label: "", shape: "empty"},
+        {keytype: "caps", label: "Caps", shape: "normal"},
         {keytype: "normal", label: "a", labelShift: "A", shape: "normal", keycode: 30},
         {keytype: "normal", label: "s", labelShift: "S", shape: "normal", keycode: 31},
         {keytype: "normal", label: "d", labelShift: "D", shape: "normal", keycode: 32},
@@ -72,7 +72,7 @@ var rows = [
         {keytype: "normal", label: "Enter", shape: "expand", keycode: 28}
     ],
     [
-        {keytype: "modkey", label: "Shift", labelShift: "Shift", labelCaps: "Caps", shape: "shift", keycode: 42},
+        {keytype: "modkey", label: "Shift", labelShift: "Shift", shape: "shift", keycode: 42},
         {keytype: "normal", label: "z", labelShift: "Z", shape: "normal", keycode: 44},
         {keytype: "normal", label: "x", labelShift: "X", shape: "normal", keycode: 45},
         {keytype: "normal", label: "c", labelShift: "C", shape: "normal", keycode: 46},
@@ -83,7 +83,7 @@ var rows = [
         {keytype: "normal", label: ",", labelShift: "<", shape: "normal", keycode: 51},
         {keytype: "normal", label: ".", labelShift: ">", shape: "normal", keycode: 52},
         {keytype: "normal", label: "/", labelShift: "?", shape: "normal", keycode: 53},
-        {keytype: "modkey", label: "Shift", labelShift: "Shift", labelCaps: "Caps", shape: "expand", keycode: 54}
+        {keytype: "modkey", label: "Shift", labelShift: "Shift", shape: "expand", keycode: 54}
     ],
     [
         {keytype: "modkey", label: "Ctrl", shape: "control", keycode: 29},

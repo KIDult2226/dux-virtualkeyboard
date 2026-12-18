@@ -13,7 +13,10 @@ const Gate = loadQmlJs("show-gate.js", [
     "noteOpened",
     "textInputActiveChanged",
     "retapped",
-    "setKeyboardState"
+    "setKeyboardState",
+    "openMode",
+    "reserveActive",
+    "choosePosition"
 ]);
 
 function fresh(autoEnabled = true) {
@@ -327,3 +330,74 @@ test("retap works without the new text-input signal (old shell)", () => {
 });
 
 
+
+test("focus loss closes an automatic board and the next activation opens once cleanly", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "open");
+    assert.equal(Gate.textInputActiveChanged(s, false).action, "close");
+    assert.equal(s.open, false);
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "open");
+    assert.equal(s.open, true);
+    assert.equal(s.manual, false);
+    assert.equal(Gate.textInputActiveChanged(s, true).action, "");
+    assert.equal(s.open, true);
+});
+
+test("a duplicate false after the board already closed cannot close a new open", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActiveChanged(s, true);
+    Gate.textInputActiveChanged(s, false);
+    Gate.retapped(s);
+    assert.equal(s.open, true);
+    // The retap happened while textInputActive was already false, so a late
+    // duplicate false is a no-op rather than a second close.
+    const late = Gate.textInputActiveChanged(s, false);
+    assert.equal(late.action, "");
+    assert.equal(s.open, true);
+});
+
+test("automatic and manual opens use position profiles without reserving by default", () => {
+    // Automatic open, default settings: movable floating overlay, no reserve.
+    let mode = Gate.openMode(false, true, false);
+    assert.deepEqual(mode, { dedicated: false, floating: true });
+    assert.equal(Gate.reserveActive(mode.dedicated, mode.floating), false);
+
+    // Manual open with pinnedOnStartup=false: fixed at the bottom, still no
+    // exclusive area and no window resize.
+    mode = Gate.openMode(true, false, false);
+    assert.deepEqual(mode, { dedicated: false, floating: false });
+    assert.equal(Gate.reserveActive(mode.dedicated, mode.floating), false);
+
+    mode = Gate.openMode(true, true, false);
+    assert.deepEqual(mode, { dedicated: false, floating: true });
+
+    // Manual open never reserves even when the auto-dedicated opt-in is on.
+    mode = Gate.openMode(true, false, true);
+    assert.deepEqual(mode, { dedicated: false, floating: false });
+    assert.equal(Gate.reserveActive(mode.dedicated, mode.floating), false);
+});
+
+test("only the explicit automatic dedicated opt-in may reserve a bottom edge", () => {
+    const mode = Gate.openMode(false, true, true);
+    assert.deepEqual(mode, { dedicated: true, floating: false });
+    assert.equal(Gate.reserveActive(mode.dedicated, mode.floating), true);
+    // The explicit session is fixed at the bottom; if it were ever floating
+    // the reservation is still inactive.
+    assert.equal(Gate.reserveActive(true, true), false);
+});
+
+test("toolbar or drag switches clear the dedicated session synchronously", () => {
+    const mode = Gate.openMode(false, true, true);
+    assert.equal(Gate.reserveActive(mode.dedicated, mode.floating), true);
+    for (const nextFloating of [true, false]) {
+        const chosen = Gate.choosePosition(nextFloating);
+        assert.deepEqual(chosen, { dedicated: false, floating: nextFloating });
+        assert.equal(Gate.reserveActive(chosen.dedicated, chosen.floating), false,
+            "both regular position modes are zero-reservation after a switch");
+    }
+    // Closing/opening a fresh auto session starts from openMode again; a
+    // closed board cannot leave a reservation behind.
+    assert.equal(Gate.reserveActive(false, false), false);
+});

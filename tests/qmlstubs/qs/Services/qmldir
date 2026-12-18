@@ -1,0 +1,6 @@
+module qs.Services
+singleton DMSService 1.0 DMSService.qml
+singleton ClipboardService 1.0 ClipboardService.qml
+singleton NiriService 1.0 NiriService.qml
+singleton CompositorService 1.0 CompositorService.qml
+singleton PluginService 1.0 PluginService.qml

@@ -2,7 +2,7 @@
     "id": "virtualKeyboard",
     "name": "虚拟键盘",
     "description": "平板级屏幕键盘：Fcitx5 候选词、分离拇指布局、可视化调整、剪贴板历史、多指输入与触感反馈",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "license": "GPL-3.0-only",
     "author": "sitolam",
     "icon": "keyboard",

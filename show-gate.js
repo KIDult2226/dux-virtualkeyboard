@@ -35,6 +35,35 @@ function result(action, manual) {
     };
 }
 
+// Resolve how a newly opened board is positioned. Fixed-at-the-bottom and
+// floating are ordinary position profiles and never reserve work area. The
+// bottom exclusive area is an explicit opt-in for automatic opens only; a
+// manual open with the same setting still uses the pinned position profile
+// without reserving anything.
+function openMode(manual, pinnedPreference, dedicatedOnAutoShow) {
+    const dedicated = manual !== true && dedicatedOnAutoShow === true;
+    return {
+        dedicated: dedicated,
+        floating: manual === true ? pinnedPreference === true : !dedicated
+    };
+}
+
+// The bottom exclusive area is active only while an explicit dedicated
+// session is still active and the board is at the fixed-bottom position.
+// Toolbar switches, drags, adjusts and closes clear the dedicated session.
+function reserveActive(dedicated, floating) {
+    return dedicated === true && floating !== true;
+}
+
+// Any explicit position change (toolbar or IPC) leaves the dedicated session
+// synchronously, so both regular position modes are zero-reservation.
+function choosePosition(floating) {
+    return {
+        dedicated: false,
+        floating: floating === true
+    };
+}
+
 function setAutoEnabled(state, enabled) {
     state.autoEnabled = enabled === true;
     if (!state.autoEnabled)

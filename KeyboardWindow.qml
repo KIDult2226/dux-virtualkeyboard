@@ -1,375 +1,414 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import qs.Common
 import qs.Services
-import qs.Widgets
-import "drag-geometry.js" as DragGeometry
+import "board-geometry.js" as Board
+import "drag-geometry.js" as Drag
+import "placement.js" as Placement
+import "text-input-geometry.js" as TextInputGeometry
 
-// Docked keyboard.
-//
-// The surface is exactly the card's block and never leaves the output: a layer
-// that is moved fully off screen stops receiving frame callbacks, which freezes
-// the Qt animation clock, and a margin-only change carries no buffer damage. So
-// the surface stays put (constant margin, constant reservation) and the card
-// moves inside it, clipped by the surface's bottom edge, which is where the
-// reveal comes from.
-//
-// Moving the card still dirties the card's whole area, and re-rastering that
-// area (~200 draw calls at 2.5x) costs 60-100 ms on the TB522FU. So while the
-// contents cannot change - the reveal, the exit, a drag - the card is drawn
-// from a cached layer. KeyboardMotion waits for its first submitted frame.
+// Fixed-bottom and floating positions use the same output coordinates,
+// surface, touch grab and app focus. Neither reserves work area; only an
+// explicit dedicated-area session (reserved) owns a bottom edge.
 PanelWindow {
     id: root
 
     required property var backend
+    required property bool floating
+    // Explicit exclusive-area session only (dedicatedOnAutoShow auto open).
+    // Position fixed/floating never reserves the work area by itself.
+    property bool reserved: false
+    required property bool editingText
+    property bool liftSupported: false
+    property bool trustedInputSupported: false
+    property bool textInputGeometrySupported: false
+    property bool trustedInputActive: false
     property bool keyboardVisible: false
-
-    signal keyboardClosed
-    signal pinRequested
-    // Where the released card is, on the edge both keyboard windows share:
-    // `left` from the window's left edge and `topFromBottom` up from its
-    // bottom edge. The floating window places the card in the same frame, so
-    // a work-area change cannot mirror the handoff.
-    signal detachRequested(real left, real topFromBottom)
-    // Emitted when a hide starts, before the exit animation. The daemon marks
-    // the manual close on the gate immediately so a retap during the animation
-    // can reverse it.
-    signal hideStarted(bool manual)
-
-    readonly property bool usesVirtualKeyboard: !!backend && backend.usesVirtualKeyboard
-
-    readonly property bool reduceMotion: !!root.backend && root.backend.reduceMotion
-    readonly property real revealProgress: reveal.progress
     property bool closing: false
-    readonly property bool layerWarm: root.dragging || Math.abs(root.liftY) > 0.5 || reveal.running
+    // True after the visible layer window has committed its first frame, so a
+    // geometry subscription cannot race ahead of the compositor mapping the
+    // trusted input surface.
+    property bool layerReady: false
+    property int geometryWindowId: -1
+    property var geometryField: null
+    property int geometrySerial: 0
+    property string geometryKind: ""
+    readonly property string geometryStatus: textInputGeometry.status
+    signal keyboardClosed()
+    signal pinRequested()
+    signal reserveDropRequested()
+    signal dismissRequested()
 
-    // Keep the grab in the press frame. The layer grows upwards after down;
-    // its new height is not pointer travel.
-    property bool dragging: false
-    property point dragStartScene: Qt.point(0, 0)
-    property point dragStartLift: Qt.point(0, 0)
-    property real liftX: 0
-    property real liftY: 0
+    Connections {
+        target: root.backend
+        function onLayoutUserChanged() {
+            if (root.reserved)
+                root.reserveDropRequested();
+        }
+    }
+
+    color: "transparent"
+    visible: root.keyboardVisible
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    readonly property bool split: root.backend.layoutMode === "split"
+    readonly property bool adjusting: root.backend.adjustMode
+    readonly property bool reduceMotion: root.backend.reduceMotion
+    readonly property string profile: "board_" + (width >= height ? "landscape" : "portrait") + "_" +
+                                      (split ? "split" : "full") + (floating ? "_float" : "_dock")
+    readonly property var recommended: Board.defaults(width, height, split, floating)
+    readonly property var preferred: {
+        const plugin = root.backend.pluginId;
+        const saved = PluginService.loadPluginData(plugin, root.profile, null);
+        if (saved)
+            return Board.unpack(saved, root.width, root.height, root.split);
+        const initial = Placement.initialFrame(root.recommended, root.width, root.height, root.split,
+                                                PluginService.loadPluginData(plugin, "keyWidthPercent", 0),
+                                                PluginService.loadPluginData(plugin, "keyHeightPercent", 0),
+                                                PluginService.loadPluginData(plugin, "gapPercent", 0));
+        return Board.constrain(initial, root.width, root.height, root.split);
+    }
+    property var draft: null
+    property var dragStart: null
+    property point pressPoint
+    property int owner: -1
+    readonly property bool dragging: root.owner >= 0
     property bool detachReady: false
+    readonly property var resting: editor.plannedFrame
+    readonly property var frame: root.draft ?? root.resting
+    readonly property real span: root.split ? 2 * frame.w + frame.g : frame.w
+    readonly property real left: frame.c - root.span / 2
+    readonly property real right: frame.c + frame.g / 2
+    readonly property int inset: 10
+    readonly property int gridTop: 84
+    readonly property real gridHeight: Math.max(0, root.frame.h - root.gridTop - 6)
+    readonly property bool animatePosition: root.keyboardVisible && !root.reduceMotion && !root.dragging && !root.adjusting && !reveal.running
+    property real homeY: root.frame.y
+    Behavior on homeY {
+        enabled: root.animatePosition
+        NumberAnimation { duration: 125; easing.type: Easing.OutCubic }
+    }
+    readonly property real panelY: root.homeY + Drag.riseOffset(Math.min(80, root.frame.h), reveal.progress)
+    readonly property bool blurActive: root.keyboardVisible && BlurService.enabled && BlurService.available && Theme.readableSurface.a < 1
+    readonly property int workInset: editor.inset
+    readonly property bool fieldKnown: editor.fieldKnown
+    readonly property bool geometryApplied: editor.geometryUsed
+    readonly property string geometryAppliedKind: editor.geometryUsed ? editor.geometryKind : ""
+    readonly property real windowLift: editor.appliedLift
+    readonly property bool revealRunning: reveal.running
+    readonly property real revealProgress: reveal.progress
 
-    // Reserved card block. It is held steady across a card height animation:
-    // following every frame would reflow the workspace on every frame.
-    property real zoneHeight: 0
-    // Set while the daemon hands the card to the floating window: the
-    // reservation has to be gone before the replacement surface maps, or the
-    // floating card would be seeded against the still-reserved work area.
-    property bool releaseZone: false
-    // Height of the surface. It takes the larger of the card's target and
-    // current height, so a layout switch animates inside one surface instead
-    // of reconfiguring it on every frame, and drops back once the card
-    // settles.
-    property real surfaceHeight: 0
+    EditorBounds {
+        id: editor
+        tracking: root.keyboardVisible && root.editingText && !root.closing
+        output: root.screen
+        board: root.preferred
+        split: root.split
+        minimumHeight: root.split ? Board.MIN_SPLIT_HEIGHT : Board.MIN_FULL_HEIGHT
+        // Only the explicit dedicated-area session may reserve an edge.
+        reserved: root.reserved && root.keyboardVisible && !root.closing
+        liftSupported: root.liftSupported
+        geometryWindowId: root.geometryWindowId
+        geometryField: root.geometryField
+        geometrySerial: root.geometrySerial
+        geometryKind: root.geometryKind
+    }
 
-    readonly property real gap: Theme.spacingL
-    readonly property bool adjusting: !!root.backend && root.backend.adjustMode
-    // A lift or the adjust overlay needs room above the card to move/grow
-    // into. It is entered by a press or a toolbar tap, never by the reveal, so
-    // the reveal always runs on the small surface.
-    readonly property bool tallSurface: root.adjusting || root.dragging || Math.abs(root.liftY) > 0.5
+    NiriTextInputGeometry {
+        id: textInputGeometry
+        socketPath: NiriService.socketPath || ""
+        active: root.textInputGeometrySupported && root.trustedInputSupported &&
+                root.trustedInputActive && root.keyboardVisible && !root.closing &&
+                root.layerReady
+        onEvent: ev => root.applyGeometryEvent(ev)
+    }
 
-    // The card's top starts on the surface's bottom edge, so it is clipped
-    // away by the surface rather than the surface leaving the output, and the
-    // exposed height grows from the first frame of the curve.
-    readonly property real rise: root.reduceMotion ? 0
-                              : DragGeometry.riseOffset(card.height, root.revealProgress)
-    readonly property real cardRestX: Math.max(0, Math.round((root.width - card.width) / 2))
-    readonly property real cardX: root.cardRestX + root.liftX
-    // Leave the top edge inside the surface for the first layer render.
-    readonly property real cardY: Math.max(0, root.height - card.height - root.liftY + Math.min(root.rise, card.height - 1))
-    // The card's top as a distance from the shared bottom edge: the gap it
-    // rests above, its height and the lift of a drag in progress.
-    readonly property real cardTopFromBottom: DragGeometry.cardTopFromBottom(root.gap, card.height, root.liftY)
+    NiriTrustedInput {
+        id: trustedInput
+        socketPath: NiriService.socketPath || ""
+        active: root.trustedInputSupported && root.keyboardVisible && !root.closing
+        onTrustedChanged: root.trustedInputActive = trustedInput.trusted
+    }
+
+    readonly property string trustedInputStatus: trustedInput.status
+
+    // QQuickWindow emits frameSwapped after the first committed Wayland buffer
+    // of this layer surface. Do not gate on backingWindowVisible: Dux sets it
+    // before the compositor configures and maps the layer. Retry on a real IPC
+    // error remains the fallback if the compositor processes the subscription
+    // before that commit.
+    Connections {
+        target: root.contentItem ? root.contentItem.Window.window : null
+        enabled: target !== null
+        ignoreUnknownSignals: true
+        function onFrameSwapped() {
+            if (root.keyboardVisible && !root.closing)
+                root.layerReady = true;
+        }
+    }
+
+    function clearGeometry() {
+        if (root.geometryField === null && root.geometryWindowId === -1 && root.geometryKind === "")
+            return;
+        root.geometryWindowId = -1;
+        root.geometryField = null;
+        root.geometryKind = "";
+        root.geometrySerial++;
+    }
+
+    function applyGeometryEvent(ev) {
+        if (!ev || typeof ev !== "object")
+            return;
+        if (ev.kind === "clear") {
+            root.clearGeometry();
+            return;
+        }
+        if (ev.kind === "geometry") {
+            if (typeof ev.windowId !== "number" || !ev.rect)
+                return;
+            root.geometryWindowId = ev.windowId;
+            root.geometryField = ev.rect;
+            root.geometryKind = "geometry";
+            root.geometrySerial++;
+            return;
+        }
+        if (ev.kind === "tap") {
+            if (typeof ev.windowId !== "number" || !ev.point)
+                return;
+            const field = TextInputGeometry.tapField(ev.point);
+            if (!field)
+                return;
+            root.geometryWindowId = ev.windowId;
+            root.geometryField = field;
+            root.geometryKind = "tap";
+            root.geometrySerial++;
+        }
+    }
+
+    // Trusted input lets clicks on this non-focusable overlay keep the app's
+    // text focus and open xdg popups (password/autofill candidates). It uses a
+    // minimal same-process connection and reads the real reply so a refused or
+    // lost connection is never reported as trusted; hiding/destroy closes it.
+    function clearTrustedInput() {
+        if (trustedInput)
+            trustedInput.closeSocket();
+        root.trustedInputActive = false;
+    }
 
     function show() {
-        const target = CompositorService.getFocusedScreen();
-        if (target)
-            root.screen = target;
         if (root.keyboardVisible && !root.closing)
             return;
-        const freshOpen = !root.keyboardVisible;
-        root.closing = false;
-        root.releaseZone = false;
-        root.keyboardVisible = true;
-        // The reveal runs on the small surface. Never drop a gesture that is
-        // still holding the grip.
-        if (!root.dragging) {
-            root.liftX = 0;
-            root.liftY = 0;
+        if (!root.keyboardVisible) {
+            root.layerReady = false;
+            const target = CompositorService.getFocusedScreen() ?? Quickshell.screens[0];
+            if (target)
+                root.screen = target;
         }
-        // Only a fresh open may shrink the surface: the card is glued to the
-        // surface's bottom edge, so changing its height mid-reveal would move
-        // the card.
-        if (freshOpen && card.naturalHeight > 0)
-            root.surfaceHeight = card.naturalHeight;
-        if (root.zoneHeight <= 0 && card.naturalHeight > 0)
-            root.zoneHeight = card.naturalHeight;
+        root.closing = false;
+        root.clearGeometry();
+        root.keyboardVisible = true;
         reveal.moveTo(1, root.reduceMotion);
     }
 
-    function releaseReservation() {
-        root.releaseZone = true;
-    }
-
-    function restoreReservation() {
-        root.releaseZone = false;
-    }
-
-    function hide(manual) {
+    function hide() {
         if (!root.keyboardVisible || root.closing)
             return;
-        // The gate must know immediately, a retap during the exit reverses it.
-        root.hideStarted(manual !== false);
         root.closing = true;
+        root.clearGeometry();
         reveal.moveTo(0, root.reduceMotion);
+    }
+
+    function finishHide() {
+        if (!root.closing || reveal.running)
+            return;
+        root.clearGeometry();
+        root.layerReady = false;
+        root.clearTrustedInput();
+        root.keyboardVisible = false;
+        root.keyboardClosed();
+    }
+
+    function clearInput() {
+        root.cancelInteraction();
+        root.backend.clipboardOpen = false;
+        root.backend.handwritingOpen = false;
+        clipboard.clearHistoryView();
+    }
+
+    function cancelInteraction() {
+        root.owner = -1;
+        root.detachReady = false;
+        root.dragStart = null;
+        root.backend.adjustMode = false;
+        root.draft = null;
+    }
+
+    function commitFrame(profile, value) {
+        root.backend.persist(profile, Board.pack(value, root.width, root.height));
+    }
+
+    function beginDrag(index, origin) {
+        if (root.dragging || root.adjusting || root.closing)
+            return;
+        if (root.reserved)
+            root.reserveDropRequested();
+        root.backend.cancelPendingInput();
+        root.pressPoint = origin;
+        root.dragStart = root.frame;
+        root.owner = index;
+    }
+
+    function moveDrag(index, position) {
+        if (root.owner !== index)
+            return;
+        const dx = position.x - root.pressPoint.x;
+        const dy = position.y - root.pressPoint.y;
+        root.detachReady = !root.floating && Drag.detachFromPress(root.pressPoint.x, root.pressPoint.y, position.x, position.y, 36);
+        root.draft = Board.drag(root.dragStart, "full", "group", dx, dy, root.width, root.height, root.split);
+    }
+
+    function endDrag(index, position) {
+        if (root.owner !== index)
+            return;
+        root.moveDrag(index, position);
+        const frame = root.frame;
+        if (root.detachReady) {
+            // Persist the release position in the floating slot only.
+            const nextProfile = root.profile.replace(/_dock$/, "_float");
+            root.commitFrame(nextProfile, frame);
+            root.pinRequested();
+        } else if (root.floating && frame !== root.dragStart) {
+            const snap = Drag.snapToEdges(root.left, frame.y, root.span, frame.h, root.width, root.height, 24);
+            root.commitFrame(root.profile, { c: snap.x + root.span / 2, y: snap.y, w: frame.w, h: frame.h, g: frame.g });
+        }
+        root.cancelInteraction();
+    }
+
+    onProfileChanged: if (root.keyboardVisible) root.cancelInteraction()
+    onWidthChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
+    onHeightChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
+    onAdjustingChanged: {
+        if (root.adjusting) {
+            if (root.reserved)
+                root.reserveDropRequested();
+            root.backend.clipboardOpen = false;
+            root.backend.handwritingOpen = false;
+            root.draft = root.preferred;
+        } else {
+            root.draft = null;
+        }
+    }
+
+    Component.onDestruction: {
+        root.clearGeometry();
+        root.clearTrustedInput();
     }
 
     KeyboardMotion {
         id: reveal
-
-        surface: card
-        duration: root.closing ? 160 : 180
+        surface: stage
+        duration: root.closing ? 145 : 170
         onFinished: {
-            if (!root.closing)
-                return;
-            root.closing = false;
-            root.keyboardVisible = false;
-            root.keyboardClosed();
+            // Some clients disable and re-enable text input before the
+            // first swap. Let a reversal keep the original layer and blur.
+            if (root.closing)
+                Qt.callLater(root.finishHide);
         }
     }
 
-    function startDrag(sceneX, sceneY) {
-        root.dragStartScene = Qt.point(sceneX, sceneY);
-        root.dragStartLift = Qt.point(root.liftX, root.liftY);
-        root.dragging = true;
-        root.detachReady = false;
-    }
-
-    function moveDrag(sceneX, sceneY) {
-        if (!root.dragging)
-            return;
-        const dx = sceneX - root.dragStartScene.x;
-        root.liftX = DragGeometry.clampCardOffset(root.dragStartLift.x + dx, root.cardRestX, card.width, root.width);
-        root.liftY = DragGeometry.liftFromPress(root.dragStartLift.y, root.dragStartScene.y, sceneY);
-        root.detachReady = DragGeometry.detachFromPress(root.dragStartScene.x, root.dragStartScene.y, sceneX, sceneY, 36);
-    }
-
-    function finishDrag(sceneX, sceneY) {
-        if (!root.dragging)
-            return;
-        root.moveDrag(sceneX, sceneY);
-        root.dragging = false;
-        if (root.detachReady) {
-            // Preserve the actual grab offset, even away from the grip centre.
-            // The floating layer clamps the result to its final work area.
-            root.detachRequested(root.cardX, root.cardTopFromBottom);
-            return;
+    // Both compositing and hit testing use exactly the painted rounded
+    // rectangles. The center gap never swallows the application's touches.
+    mask: Region {
+        id: panels
+        Region {
+            x: root.left
+            y: root.panelY
+            width: root.frame.w
+            height: root.frame.h
+            radius: Theme.cornerRadius
         }
-        root.liftX = 0;
-        root.liftY = 0;
-    }
-
-    function cancelDrag() {
-        if (!root.dragging)
-            return;
-        root.dragging = false;
-        root.detachReady = false;
-        root.liftX = 0;
-        root.liftY = 0;
-    }
-
-    Behavior on liftX {
-        enabled: !root.dragging
-        NumberAnimation {
-            duration: root.reduceMotion ? 0 : 130
-            easing.type: Easing.OutCubic
+        Region {
+            x: root.right
+            y: root.panelY
+            width: root.split ? root.frame.w : 0
+            height: root.split ? root.frame.h : 0
+            radius: root.split ? Theme.cornerRadius : 0
         }
     }
-    Behavior on liftY {
-        enabled: !root.dragging
-        NumberAnimation {
-            duration: root.reduceMotion ? 0 : 130
-            easing.type: Easing.OutCubic
-        }
-    }
+    BackgroundEffect.blurRegion: root.blurActive ? panels : null
 
-    Connections {
-        target: card
-
-        function onNaturalHeightChanged() {
-            root.surfaceHeight = Math.max(root.surfaceHeight, card.naturalHeight, card.height);
-            // First resolve: the reservation must be in place before the
-            // reveal starts. Later changes animate; wait for them to settle.
-            if (root.zoneHeight <= 0) {
-                root.zoneHeight = card.naturalHeight;
-                return;
-            }
-            zoneSettle.restart();
-        }
-
-        function onResizingChanged() {
-            if (!card.resizing && root.keyboardVisible)
-                zoneSettle.restart();
-        }
-
-        // A shrink animates inside the surface that is already tall enough;
-        // a grow asked for its target height in onNaturalHeightChanged.
-        function onHeightChanged() {
-            root.surfaceHeight = Math.max(root.surfaceHeight, card.height);
-            if (root.zoneHeight <= 0)
-                root.zoneHeight = card.height;
-        }
-    }
-
-    Timer {
-        id: zoneSettle
-
-        interval: 180
-        repeat: false
-        onTriggered: {
-            if (root.dragging || root.adjusting || reveal.running || card.resizing || card.naturalHeight <= 0)
-                return;
-            root.zoneHeight = card.naturalHeight;
-            root.surfaceHeight = card.naturalHeight;
-        }
-    }
-
-    Connections {
-        target: root.backend
-        enabled: root.backend !== null
-        ignoreUnknownSignals: true
-
-        function onAdjustModeChanged() {
-            if (root.backend.adjustMode || !root.keyboardVisible)
-                return;
-            root.zoneHeight = card.naturalHeight;
-            root.surfaceHeight = card.naturalHeight;
-            root.clampLift();
-        }
-    }
-
-    function clampLift() {
-        if (root.dragging)
-            return;
-        root.liftX = DragGeometry.clampCardOffset(root.liftX, root.cardRestX, card.width, root.width);
-    }
-
-    onWidthChanged: root.clampLift()
-
-    visible: keyboardVisible
-    color: "transparent"
-
-    // Left and right are anchored so the width tracks the workspace and the
-    // card's own width animation never resizes the surface. With bottom as the
-    // third anchor Smithay derives the bottom exclusive edge from the missing
-    // top anchor. The margin never animates: the surface stays fully on the
-    // output, or it would stop receiving frame callbacks.
-    anchors {
-        left: true
-        right: true
-        bottom: true
-    }
-    margins.bottom: Math.round(root.gap)
-    // Exactly one reservation: the block the card occupies at the bottom of
-    // this surface. Smithay places this surface above the dock's own
-    // reservation, so the dock must not be added again here.
-    exclusiveZone: (root.keyboardVisible && !root.releaseZone) ? Math.round(root.zoneHeight) : 0
-    implicitWidth: 0
-    implicitHeight: root.tallSurface ? (root.screen ? root.screen.height : 0) : root.surfaceHeight
-
-    WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: (root.keyboardVisible && !root.usesVirtualKeyboard) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    // The resting card block. It never changes during a reveal, so a frame is
-    // a content change, not a new input region.
-    Region {
-        id: restMask
-
-        x: root.cardRestX
-        y: 0
-        width: card.width
-        height: card.height
-    }
-    // The card's actual rect. A tall surface (adjust mode, a lift) glues the
-    // card to the bottom edge, so the resting block above would leave the
-    // lower part of the card, including the adjust handles and the done
-    // button, outside the input region.
-    Region {
-        id: cardMask
-
-        x: card.x
-        y: card.y
-        width: card.width
-        height: card.height
-    }
-    // A small halo around the moving card keeps the pointer stream alive if
-    // the mask commit lags behind a fast drag. Never the whole screen.
-    Region {
-        id: dragMask
-
-        x: card.x - 64
-        y: card.y - 64
-        width: card.width + 128
-        height: card.height + 128
-    }
-    mask: root.dragging ? dragMask : (root.tallSurface ? cardMask : restMask)
-
-    // The blur follows the card, so the visible part of a rising card is the
-    // only blurred area. It is clipped to the window by the component.
-    WindowBlur {
-        id: cardBlur
-
-        targetWindow: root
-        surfaceColor: card.color
-        // An opaque card (popupTransparency 1.0) asks for no blur at all. A
-        // region that follows the card every frame would dirty a card-sized
-        // area on each reveal frame for nothing, so its geometry only tracks
-        // the card when the theme actually makes the card translucent.
-        readonly property bool live: card.color.a < 1
-
-        blurX: cardBlur.live ? card.x : root.cardRestX
-        blurY: cardBlur.live ? card.y : 0
-        blurWidth: root.keyboardVisible && cardBlur.live ? card.width : 0
-        blurHeight: cardBlur.live ? card.height : 0
-        blurRadius: Theme.cornerRadius
-    }
-
-    FocusScope {
+    Item {
+        id: stage
         anchors.fill: parent
-        focus: root.keyboardVisible && !root.usesVirtualKeyboard
+        enabled: !root.closing
+        opacity: reveal.progress
 
-        Keys.onEscapePressed: root.hide()
+        Repeater {
+            model: root.split ? 2 : 1
+            delegate: KeyboardCard {
+                required property int index
+                x: index === 0 ? root.left : root.right
+                y: root.panelY
+                width: root.frame.w
+                height: root.frame.h
+                backend: root.backend
+                side: root.split ? (index === 0 ? "left" : "right") : "full"
+                floating: root.floating
+                movable: !reveal.running && !root.adjusting && (!root.dragging || root.owner === index)
+                cached: reveal.running || root.dragging
+                detachReady: root.detachReady
+                inset: root.inset
+                gridTop: root.gridTop
+                gridHeight: root.gridHeight
+                enabled: !root.adjusting
+                onPinClicked: root.pinRequested()
+                onHideClicked: root.dismissRequested()
+                onDragStarted: origin => root.beginDrag(index, origin)
+                onDragMoved: position => root.moveDrag(index, position)
+                onDragFinished: position => root.endDrag(index, position)
+                onDragCanceled: if (root.owner === index) root.cancelInteraction()
+            }
+        }
 
-        KeyboardCard {
-            id: card
-
-            x: root.cardX
-            // Glued to the surface's bottom edge for the whole reveal: the
-            // card travels inside the surface and is clipped by its bottom
-            // edge, one gap above the Dock. The warm-up frame leaves one
-            // pixel of the card's top edge inside the surface so the layer is
-            // rendered before the curve starts; that sliver is invisible at
-            // the bottom edge and is where the rise begins anyway.
-            y: root.cardY
+        ClipboardPanel {
+            id: clipboard
+            x: root.left + root.inset
+            y: root.panelY + root.gridTop + (1 - opacity) * 8
+            width: root.span - 2 * root.inset
+            height: root.gridHeight
             backend: root.backend
-            pinned: false
-            detachReady: root.detachReady
-            cached: root.layerWarm
-            interactive: !reveal.running
-            availableWidth: Math.max(0, root.width - Theme.spacingL * 2)
-            onPinClicked: root.pinRequested()
-            onHideClicked: root.hide()
-            onDragStarted: (sceneX, sceneY) => root.startDrag(sceneX, sceneY)
-            onDragMoved: (sceneX, sceneY) => root.moveDrag(sceneX, sceneY)
-            onDragFinished: (sceneX, sceneY) => root.finishDrag(sceneX, sceneY)
-            onDragCanceled: root.cancelDrag()
+            gapWidth: root.split ? root.frame.g + 2 * root.inset : 0
+            opacity: root.backend.clipboardOpen ? 1 : 0
+            enabled: root.backend.clipboardOpen && !root.adjusting && !root.closing
+            visible: root.backend.clipboardOpen || opacity > 0
+            Behavior on opacity {
+                enabled: !root.reduceMotion
+                NumberAnimation { duration: 125; easing.type: Easing.OutCubic }
+            }
+        }
+
+        Loader {
+            anchors.fill: parent
+            active: root.adjusting
+            sourceComponent: SplitAdjustOverlay {
+                frame: root.frame
+                split: root.split
+                reduceMotion: root.reduceMotion
+                onPreview: value => { if (root.adjusting) root.draft = value; }
+                onResetRequested: root.draft = root.recommended
+                onAccepted: {
+                    root.commitFrame(root.profile, root.frame);
+                    root.cancelInteraction();
+                }
+                onCanceled: root.cancelInteraction()
+            }
         }
     }
 }

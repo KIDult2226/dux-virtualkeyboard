@@ -17,14 +17,14 @@ PluginSettings {
     ToggleSetting {
         settingKey: "pinnedOnStartup"
         label: "默认悬浮"
-        description: "打开时使用可移动的悬浮窗口，而不是停靠在屏幕底部"
-        defaultValue: false
+        description: "手动打开时使用可移动的悬浮位置；关闭则默认固定在屏幕底部。固定和悬浮都只覆盖窗口，不预留底部区域、不缩小应用。"
+        defaultValue: true
     }
 
     ToggleSetting {
-        settingKey: "dockOnAutoShow"
-        label: "自动弹出时停靠底部"
-        description: "为输入框留出空间。手动打开仍按原来的悬浮或停靠设置显示。"
+        settingKey: "dedicatedOnAutoShow"
+        label: "自动弹出时使用底部专属区域（调整窗口大小）"
+        description: "默认只覆盖窗口，不预留底部空间；输入框与键盘真实交叠且无法利用底部余量时才临时抬起当前窗口，不缩小窗口。仅开启此项时，自动弹出才会在底部预留专属区域并调整/缩小当前窗口，保持旧停靠行为；工具栏切换固定/悬浮或移动键盘会立即撤回本次预留。"
         defaultValue: false
     }
 
@@ -52,44 +52,22 @@ PluginSettings {
         ]
     }
 
-    SliderSetting {
-        settingKey: "gapPercent"
-        label: "分离键盘中间留白"
-        description: "左右两个键区之间的间距，占键盘宽度的百分比"
-        defaultValue: 8
-        minimum: 2
-        maximum: 20
-        unit: "%"
+    StyledText {
+        width: parent.width
+        text: "点键盘工具栏的调整按钮，选择任一侧。拖中心移动键调整间距，拖边框同步缩放，拖顶部抓柄整体移动。点完成保存，横竖屏分别记忆。"
+        font.pixelSize: Theme.fontSizeMedium
+        color: Theme.surfaceVariantText
+        wrapMode: Text.WordWrap
     }
 
     SliderSetting {
-        settingKey: "splitOffsetPercent"
-        label: "分离键盘中缝位置"
-        description: "把中缝向左或向右移动：负值给左拇指更多宽度，正值给右拇指更多宽度；两侧宽度始终加起来等于整个键盘宽度。也可以直接点键盘上的“调整键盘布局”按钮，用可视化手柄拖动。"
-        defaultValue: 0
-        minimum: -15
-        maximum: 15
-        unit: "%"
-    }
-
-    SliderSetting {
-        settingKey: "keyWidthPercent"
-        label: "按键宽度（全键盘 / 数字符号页）"
-        description: "单个按键的宽度百分比（100% = 45px）。只影响全键盘和数字/符号页；分离键盘的按键会自动铺满各自的键区。"
-        defaultValue: 100
-        minimum: 75
-        maximum: 120
-        unit: "%"
-    }
-
-    SliderSetting {
-        settingKey: "keyHeightPercent"
-        label: "按键高度"
-        description: "所有按键的高度百分比（100% = 45px），让整个键盘变矮或变高，全键盘与分离键盘都生效。"
-        defaultValue: 100
-        minimum: 70
-        maximum: 150
-        unit: "%"
+        settingKey: "longPressMs"
+        label: "长按选符号"
+        description: "长按字母或数字后滑动选择，松手输入，滑出气泡和按键取消。"
+        defaultValue: 350
+        minimum: 200
+        maximum: 500
+        unit: " ms"
     }
 
     ToggleSetting {

@@ -6,17 +6,9 @@ A tablet-grade on-screen keyboard for
 [dots-hyprland](https://github.com/end-4/dots-hyprland) keyboard: an IME
 candidate bar on top of the keys, a Gboard-style split thumb layout with a
 number row on each thumb next to the classic full QWERTY, multi-touch rollover,
-press ripples and haptics. It docks to the bottom of the screen above a
-persistent DMS dock, types into whatever has focus, and pins out into a movable
-window when the docked position is in the way. Drag the grip with touch, pen
-or mouse. Pulling a docked keyboard upwards detaches it at the release point;
-on a nearly full-width keyboard, lifting it does not snap it sideways.
-
-![the docked keyboard](screenshots/docked.png)
-
-Pin it to switch to a movable overlay that leaves keyboard focus with the app:
-
-![the pinned floating keyboard](screenshots/floating.png)
+press feedback and haptics. The keyboard floats over the bottom edge by
+default. Both thumb panels keep the same size. The gap between them passes
+touches through to the focused application or the Dock.
 
 ## Credits
 
@@ -39,36 +31,39 @@ needs it), so fcitx still applies its fullwidth punctuation conversion.
 Emoji and unicode-only math symbols cannot be expressed as keycodes; those
 keys put the glyph on the clipboard and send the paste chord.
 
-The clipboard button opens a history strip backed by DMS's clipboard service
-(`clipboard.getHistory` / `copyEntry` / `deleteEntry`): tap an entry to paste
-it, delete entries, refresh. A handwriting strip collects strokes and exposes
-a `recognizer(payload, callback)` hook; when no recognizer is installed it says
-so explicitly instead of inventing text.
+The clipboard button replaces the keys with clipboard history without
+moving the toolbar, resizing the editor or opening another window. Tap it
+again to go back. Handwriting needs a separate recognizer.
 
 In split mode each thumb cluster starts with its number row — left `1 2 3 4 5`
 (`! @ # $ %`), right `6 7 8 9 0` (`^ & * ( )`) — exactly like Gboard's tablet
-split. Tap types the digit; hold for 420 ms (or hold Shift) types the symbol.
-The gap between the thumb clusters is draggable: horizontal drag moves the gap
-(widening one side, narrowing the other), vertical drag changes its width. The
-key-height slider scales the whole board. Both settings persist in the plugin's
-data and are also editable in the plugin settings page.
+split. Hold a letter or number to see its symbol. Release on the key for the
+highlighted choice, slide across the bubble for alternatives (for example
+`K` offers `(`, `[` and `{`), or slide outside both areas to cancel.
 
-The docked keyboard sits **above** a persistent DMS dock and reserves the
-bottom of the screen through its layer surface's `exclusiveZone`, so niri
-shrinks the tiled area instead of letting the keyboard cover the focused input
-line. Smithay arranges exclusive surfaces in order inside the remaining zone
-(`LayerMap::arrange`), so a bottom keyboard is placed above an already
-reserved bottom dock; the plugin does **not** add the dock thickness a second
-time. The reservation is the card block plus its gap and does not follow the
-card's height while it animates, so a layout switch reflows the editor once, not
-once per frame. The dock stays visible and touchable below, and the keyboard surface's
-input region is only its card (the transparent padding passes through). The
-floating variant keeps `exclusiveZone` at 0 and stays an overlay.
-Enable **Dock on automatic open** (`dockOnAutoShow`) to reserve space for
-the editor even if you normally use a floating keyboard. The pin button
-still works during editing. Automatic docking does not change where the
-next manually opened keyboard appears; the grip detaches an automatic dock
-just as it does a manual one.
+On niri each panel uses the desktop blur effect, leaving the center gap
+clear. By default the keyboard is a pure overlay with **zero** bottom
+reservation in both position modes (fixed at the bottom and floating): a
+field near the top (including a browser address bar), an unobstructed field,
+a field touching the keyboard top or only 1–8 px above it, and the chosen
+split gap never move or resize the application. With known field coordinates,
+a keyboard resting at the bottom first uses the remaining bottom space below
+the field (and widens the split gap around a small incursion); if it still
+really intersects, the focused window is lifted visually by only the
+intersecting amount so the field bottom meets the keyboard top (including the
+candidate bar below it). That temporary lift is absolute (never accumulated),
+leaves the window size, columns and adjacent windows unchanged, does not
+resize or reflow the app, and never changes focus. It requires niri's
+`window_lift` capability (`SetWindowLift`); with an unknown field or an older
+compositor the keyboard stays a pure overlay without moving anything. A brief
+missing field report is held for 250 ms and then released; hide, window
+switch, rotation and the compositor's own auto-clear release the lift, and a
+window the user moved is not pulled back. The toolbar fixed/floating button
+only chooses the saved position profile and never reserves the work area.
+Only the explicit **自动弹出时使用底部专属区域（调整窗口大小）** setting starts
+a reserved session for an automatic open; switching position, dragging or
+adjusting the keyboard drops that session immediately, and closing returns the
+reservation to zero.
 
 ## How it types
 
@@ -85,9 +80,20 @@ Two backends exist, picked at load time from the shell's capabilities:
 | [ydotool](https://github.com/ReimuNotMoe/ydotool) | no capability, but `ydotool` is on `PATH` | `ydotool key <code>:1` / `:0` |
 
 With neither available the plugin still loads, but the startup check tells you
-which piece is missing. On the virtual-keyboard backend the docked surface
-deliberately does **not** take keyboard focus: the injected keys have to reach
-the focused application, not the overlay that generated them.
+which piece is missing. Every keyboard surface (overlay, docked, clipboard,
+handwriting, adjust and drag) deliberately requests `WlrKeyboardFocus.None`
+and has no focusable subpage controls: the injected keys and pointer actions
+have to reach the focused application, not the surface that generated them.
+Opening/closing the clipboard page, entering adjust mode, dragging the board
+or switching pages never takes focus, moves the caret or clears the client
+selection; only intentional typing or a tapped clipboard paste changes the
+client content. On niri with the `trusted_input_layer` capability the plugin
+registers its exact `dms:plugins:virtualKeyboard` surface while shown, so a
+pointer press or drag on the keys/clipboard page also keeps an open app
+autofill/password popup and text-input focus instead of dismissing the popup;
+a click outside the panel mask still goes to the application and behaves
+normally. Without both fork capabilities the keyboard stays a non-focusable
+overlay and nothing moves or reserves.
 
 When the shell also exposes the IME side of `Fcitx5Service`, a candidate bar
 appears above the keys with the preedit text, a horizontally scrollable
@@ -100,19 +106,20 @@ enable **用 Shift 切换中英文** (`imeSwitchWithShift`). Tap the input metho
 button on the candidate bar to switch. The regular Shift keys keep their
 one-shot uppercase and caps-lock behavior.
 
-Modifiers latch rather than requiring two hands: tapping `Shift` arms it for
-the next key, tapping it twice in quick succession caps-locks it, and `Ctrl`,
-`Alt` and `Menu` stay held until pressed again or until the keyboard closes.
-Number and symbol keys print their shifted character in the corner, the way a
-physical keycap does. Every key also does multi-touch rollover — a left thumb
-can hold `Shift` or a letter while the right thumb presses another key — and a
-press ripple plus (on hardware that has one) a vibrator pulse.
+Tap `Shift` for one keystroke, or hold it while typing with the other thumb.
+Tap `Caps` or double-tap `Shift` to lock uppercase letters, not numbers.
+Tap either key to unlock. Holding Shift with Caps on temporarily lowers the
+case. This never changes the physical keyboard's Caps Lock state.
 
 ## Install
 
 Requires a Dux Shell build with the `virtualkeyboard` capability, or `ydotool`
-on `PATH`. The plugin itself is QML and JavaScript — no build step, and it
-references no path above its own root.
+on `PATH`. Install `focus-rect.py` next to the QML and JavaScript files, with
+Python 3, PyGObject and AT-SPI (`python-gobject` and `at-spi2-core` on Arch).
+The plugin runs it as `focus-rect.py PID WIDTH HEIGHT` with the focused
+window's niri logical size and consumes `{"x","y","w","h"}` (content-local
+logical coordinates) or `null`. The helper reports rectangles, not typed
+text, and exits with the editor session. The plugin does not need a build step.
 
 For this fork install `dux-plugin-virtualkeyboard` from the
 [desktop stack](https://github.com/KIDult2226/desktop-env-forks) together
@@ -203,36 +210,20 @@ There is also an optional DankBar pill (enable the plugin's widget in
 open and toggles it on click. This is also a manual entry point for apps
 that do not expose an editing state to the compositor.
 
-The two buttons on the left edge of the card are **pin** and **hide**:
+Use the toolbar to switch between a fixed-bottom position and a movable
+floating overlay, change layouts, adjust the keyboard or dismiss it. Both
+position modes only cover the window; neither reserves the work area. Drag
+the upper grip to move the group; drag a fixed keyboard up at least 36 logical
+pixels to detach it to the floating profile.
 
-| button | effect |
-| --- | --- |
-| pin | swap between docked at the bottom and a floating window |
-| hide | close the keyboard (`Escape` does the same while docked with ydotool) |
-
-Use the wide grip at the top of the card to move a floating keyboard with
-touch, pen or mouse; it is a real drag handler (not a synthesized mouse click),
-a small halo around the card remains input-active while the grip is held, and the card is
-clamped to the screen on rotation and after a split/full size change. Release
-near an edge to snap to it. The floating card remembers its last position and
-reopens there. On the docked card the same grip detaches it: the card follows your finger
-with no preview capsule and the original touch stays alive until release. The
-docked surface is only as tall as the card and never leaves the work area; the
-card moves inside it and is clipped by its bottom edge. The grip changes to "松开悬浮" once 36 px of upward travel is
-reached; release and the floating card appears at the same card edge, release
-lower and the card animates back to the dock. The docked surface is
-bottom-anchored and only the card is in its input region, so the dock below
-stays clickable and the app behind the transparent area is not blocked. In
-adjustment mode you can also drag inside the frame. The panel is a
-non-focusing layer surface, not a tiled application window.
-
-Keys start their press colour/ripple on touch-down and spring back on release.
-Show and hide slide the card up from behind the dock inside a card-sized
-surface that stays on screen, so the intermediate positions are actually
-presented on a 2.5x screen instead of being lost to a workspace-sized repaint;
-layout/split switches and the adjust overlay also use short real intermediate
-frames. Turning off **Animations** (or DMS's global reduce-motion
-setting) makes them immediate without changing behaviour.
+In **Adjust**, tap the left or right panel. Drag the four-way control to
+move the panels symmetrically apart or together and up or down. Drag an
+edge or corner to resize both panels equally. The top grip moves the pair
+without changing the gap. **Reset** previews the recommended size, **Done**
+saves it and **Cancel** discards the preview. Landscape and portrait, full
+and split layouts, and fixed-bottom and floating positions are saved
+separately; adjusting a reserved session drops the reservation for that
+session.
 
 When the shell's IME service is available, the candidate bar adds:
 
@@ -241,25 +232,22 @@ When the shell's IME service is available, the candidate bar adds:
 | preedit text (left) | what fcitx is currently composing |
 | candidate strip | scroll horizontally, tap a candidate to select it |
 | `<` / `>` | previous / next candidate page |
-| pin icon | same dock/float swap as the card button |
+| fixed / float | switch between the saved fixed-bottom position and the movable floating overlay; neither reserves work area |
 | keyboard / columns icon | full QWERTY ↔ split thumb layout |
 | `?123` / `#+=` / `ABC` | numeric and symbol pages, reachable from both layouts |
 | IME label | cycle input methods (via fcitx's own switch hotkey) |
-| paste icon | `clipboard.sendPaste` when the shell has the clipboard capability |
-
-All toolbar targets are at least 40 px.
+| paste icon | open or close clipboard history |
 
 ## Layouts
 
 | mode | rows |
 | --- | --- |
 | full | the original six-row US QWERTY from [`layout-us.js`](layout-us.js) |
-| split | left `1 2 3 4 5` / `qwert` / `asdfg` / `Shift zxcv`, right `6 7 8 9 0` / `yuiop` / `ghjkl` / `vbnm Backspace`, plus a bottom row with `?123`, comma, two symmetric space halves, period and enter |
+| split | left `1 2 3 4 5` / `qwert` / `Caps asdfg` / `Shift zxcv`, right `6 7 8 9 0` / `yuiop` / `ghjkl` / `vbnm Backspace`, plus a bottom row with `?123`, comma, two space halves, period and enter |
 
 The split layout duplicates `g` and `v` on both sides of the gap — that is the
 reference tablet layout: either thumb reaches them without crossing the
-centre. The gap is a percentage of the keyboard width (8 % by default,
-adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
+centre. Each half keeps its own number keys and punctuation pages.
 
 ## Settings
 
@@ -268,11 +256,11 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
 | setting | default | effect |
 | --- | --- | --- |
 | Auto-show without a physical keyboard | on | open on a text-input activation or an IME request only while no real keyboard is attached; never at startup, never after the user closed it for the same edit |
-| Float by default | off | open as a floating window rather than docked |
-| Dock on automatic open | off | start each automatic open at the bottom without changing the manual mode |
+| Float by default | on | manual opens default to the floating position; off defaults to fixed at the bottom. Both are zero-reservation overlays |
+| Dedicated area on automatic open (resize windows) | off | explicit opt-in: automatic opens reserve the bottom area and keep the older exclusive-edge behaviour; toolbar/position changes, drags and close clear it |
 | Layout | Full QWERTY | full or split thumb layout |
-| Split centre gap | 8 % | width of the gap between the thumb clusters |
-| Animations | on | Key press/rebound, show/hide and layout transitions. Opening, closing and resizing advance after each frame swap. Disable animations or use DMS reduce-motion for immediate changes. |
+| Long press | 350 ms | open the symbol bubble after 200–500 ms |
+| Animations | on | key feedback, opening, closing and page transitions; respects reduced motion |
 | Haptic feedback | on | pulse the vibrator on key press |
 | Haptic strength | 50 % | pulse length on devices with a sysfs vibrator |
 
@@ -282,9 +270,7 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   keycode}` with keycodes from `linux/input-event-codes.h` — see
   [`layout-us.js`](layout-us.js), [`layout-split.js`](layout-split.js) and
   [`keyboard-pages.js`](keyboard-pages.js).
-- Modifiers held by the keyboard are released when it closes, when the window
-  is swapped dock↔float, and when the surface is torn down, so a crash or a
-  hasty `close` cannot leave `Ctrl` stuck down.
+- Closing the keyboard clears latched modifiers and uncommitted taps.
 - Haptics look for `/sys/class/leds/*vibrator*` (or an `aw86927`-style device)
   with a `duration`/`level` file; they fall back to the shell's `haptics`
   capability and otherwise do nothing at all.
@@ -308,12 +294,9 @@ adjustable 2–20 %). Numeric and symbol pages are full-width in both modes.
   keyboard closed by hand reopens on the next tap without faking a focus
   bounce, and it is distinct from Fcitx5's empty-preedit echo, which only
   cancels a pending open.
-- The tablet reference configuration this layout is tuned for: 1536×1024
-  logical @2.5, `pinnedOnStartup=true`, `dockOnAutoShow=true`,
-  `layoutMode=split`, `gapPercent=17`, `splitOffsetPercent=-6`,
-  `keyWidthPercent=116`, `keyHeightPercent=115`, with a permanent compact
-  bottom dock (`iconSize=32`, `spacing=6`). Automatic opens dock above that
-  dock; the grip detaches them with one upward drag.
+- The tablet reference output is 1280×853 logical at 3×. Previous key width,
+  height and gap preferences seed the first layout; the old left/right width
+  bias is not applied.
 - Design research (Denial/Denial Mobile, Gboard, iPadOS) and the checkpoints
   used for this round are recorded in
   [`docs/tablet-keyboard-notes.md`](docs/tablet-keyboard-notes.md).
@@ -340,22 +323,16 @@ keyboard still suppresses automatic opening. Check with
 ```bash
 node --test tests/*.test.mjs   # pure-JS layout, paging, backend, haptics, gate, drag geometry tests
 tests/lint-qml.sh              # qmllint against the shell's import paths
-QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -platform offscreen -input tests/tst_draghandle.qml
-QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests/tst_keyboardmotion.qml
-```
-
-The QML suites still run under `qmltestrunner`:
-
-```bash
-qmltestrunner -input tests/tst_keyshape.qml
-qmltestrunner -input tests/tst_layout_us.qml
+python3 -B tests/focus-rect.test.py
+QT_QPA_PLATFORM=offscreen /usr/lib/qt6/bin/qmltestrunner -input tests -import "$PWD/tests/qmlstubs"
 ```
 
 Synthetic mouse events are not delivered by the offscreen/minimal Qt
 platforms, so `tst_draghandle.qml` drives the same `beginAt`/`updateAt`/
 `endDrag` bookkeeping that both input paths call; actual finger delivery is
-verified on the tablet. Real surface/layer-shell behaviour (dock inset, mask,
-rotation) needs a compositor and is checked by the owner.
+verified on the tablet. Real surface/layer-shell behaviour (explicit
+dedicated-area inset, mask, rotation) needs a compositor and is checked by the
+owner.
 
 `tests/lint-qml.sh` defaults to the local shell checkout
 (`~/.config/aur-local/dux-shell-local/dux-work/quickshell`) and takes a

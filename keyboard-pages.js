@@ -3,10 +3,10 @@
 // Numeric, symbol, CJK punctuation, math and emoji pages, shared by both
 // layout modes.
 //
-// The letters page is the only one that differs between full and split (see
-// layout-us.js / layout-split.js). Once you leave it, both modes render these
-// rows at full width -- a split thumb board with a numeric keypad is still a
-// keypad -- so every page is reachable and escapable from either mode.
+// The letters page is owned by layout-us.js / layout-split.js. Every other
+// page is defined once here at full width; in split mode each row is divided
+// between the left and right halves (the bottom row keeps a space half on both
+// sides), so no key is lost and every page stays reachable in either mode.
 //
 // Two kinds of keys live here:
 //   - {keytype: "normal"} sends a Linux keycode. `shift: true` presses Shift
@@ -257,9 +257,40 @@ var emojiRows = [
     });
 }).concat([bottomRow("emoji")]);
 
-// [] for the letters page: that one is owned by the layout mode.
-function rowsFor(page) {
-    var normalized = normalizePage(page);
+function spaceHalf(side) {
+    return {
+        keytype: "normal",
+        label: "",
+        shape: "space",
+        keycode: 57,
+        spaceHalf: side
+    };
+}
+
+// Left gets the first half of each row and right the second half; the bottom
+// row keeps both page keys on the left and the editing keys on the right, with
+// a real space half on each side so neither thumb loses Space.
+function splitRowsFor(normalized, side) {
+    var rows = fullRowsFor(normalized);
+    if (!rows.length)
+        return [];
+    var result = [];
+    for (var r = 0; r < rows.length; ++r) {
+        var row = rows[r];
+        if (r === rows.length - 1) {
+            var bottom = bottomRow(normalized);
+            result.push(side === "left"
+                ? [bottom[0], bottom[1], bottom[2], spaceHalf("left")]
+                : [spaceHalf("right"), bottom[4], bottom[5], bottom[6]]);
+            continue;
+        }
+        var half = Math.ceil(row.length / 2);
+        result.push(side === "left" ? row.slice(0, half) : row.slice(half));
+    }
+    return result;
+}
+
+function fullRowsFor(normalized) {
     if (normalized === "numbers")
         return numericRows;
     if (normalized === "symbols")
@@ -273,14 +304,29 @@ function rowsFor(page) {
     return [];
 }
 
-// Same rows for both modes; the `mode` argument exists so callers never
-// accidentally special-case non-letter pages, and the test can assert a page
-// is actually reachable from full and split alike.
-function pageRows(page, mode) {
+// [] for the letters page: that one is owned by the layout mode. Passing
+// "left"/"right" returns that half's rows; omitting side (or "full") returns
+// the full-width page.
+function rowsFor(page, side) {
     var normalized = normalizePage(page);
     if (normalized === "letters")
         return [];
-    if (mode !== "full" && mode !== "split")
+    if (side === "left" || side === "right")
+        return splitRowsFor(normalized, side);
+    return fullRowsFor(normalized);
+}
+
+// `mode` and `side` are explicit so callers cannot accidentally special-case
+// non-letter pages; split rows are always requested per side.
+function pageRows(page, mode, side) {
+    var normalized = normalizePage(page);
+    if (normalized === "letters")
         return [];
-    return rowsFor(normalized);
+    if (mode === "full")
+        return fullRowsFor(normalized);
+    if (mode !== "split")
+        return [];
+    if (side !== "left" && side !== "right")
+        return [];
+    return splitRowsFor(normalized, side);
 }

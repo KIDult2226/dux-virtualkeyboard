@@ -50,49 +50,14 @@ function detachReached(dx, dy, threshold) {
     return up >= distance && up >= Math.abs(Number(dx) || 0);
 }
 
-// The detach decision uses the finger's travel from the press, not the card
-// lift. The docked surface grows under the press, so a card-local lift can
-// exceed the threshold for a short tap; LatinIME/HeliBoard track the pointer
-// start and current position for the same reason.
+// Use total finger travel, not a card-local offset that moves during the drag.
 function detachFromPress(startX, startY, pointX, pointY, threshold) {
     return detachReached(Number(pointX) - Number(startX),
                          Number(pointY) - Number(startY), threshold);
 }
 
-// --- Docked reveal ---------------------------------------------------------
-//
-// The docked window keeps its surface exactly on the card's block and never
-// moves it: a layer that is moved off the output stops getting frame callbacks
-// and freezes the animation clock, and a margin-only change carries no buffer
-// damage anyway. The card instead travels inside the surface, clipped by the
-// surface's bottom edge, so every frame is a real content change.
-
-// How far below its resting place the card still is, times the remaining
-// progress. At progress 0 the card's top sits exactly on the surface's bottom
-// edge: no frame is spent traveling through invisible space, so the exposed
-// height is progress * cardHeight from the first step of the curve.
+// Only move content inside the visible layer so Qt keeps receiving callbacks.
 function riseOffset(cardHeight, progress) {
     var remaining = 1 - clamp(progress, 0, 1);
     return remaining * Math.max(0, Number(cardHeight) || 0);
-}
-
-// The card's top as a distance from the shared bottom edge: the gap it rests
-// above, its height and the lift of a drag in progress. The floating window
-// consumes this as its own bottom-referenced seed.
-function cardTopFromBottom(gap, cardHeight, lift) {
-    return (Number(gap) || 0) + (Number(cardHeight) || 0) + (Number(lift) || 0);
-}
-
-// The Wayland grab reports motion relative to the press. Never subtract the
-// card's new scene y: the docked surface also grows upwards during the grab.
-function liftFromPress(initialLift, pressY, pointY) {
-    return Math.max(0, initialLift + pressY - pointY);
-}
-
-// Horizontal grip drag. The card moves inside a surface that does not move
-// sideways, so the offset is clamped to the surface and left alone otherwise.
-function clampCardOffset(offset, restX, cardWidth, surfaceWidth) {
-    var maxLeft = Math.max(0, (Number(surfaceWidth) || 0) - Math.max(0, Number(cardWidth) || 0));
-    var left = clamp((Number(restX) || 0) + (Number(offset) || 0), 0, maxLeft);
-    return left - (Number(restX) || 0);
 }

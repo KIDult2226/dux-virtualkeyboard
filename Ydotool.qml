@@ -20,6 +20,16 @@ Item {
         root.enqueue([keycode + ":1", keycode + ":0"]);
     }
 
+    // One ydotool invocation holds Shift only around the target key, so a
+    // virtual Caps/one-shot Shift cannot leak into the next keystroke.
+    function chord(keycode) {
+        root.enqueue(["42:1", keycode + ":1", keycode + ":0", "42:0"]);
+    }
+
+    function dropPending() {
+        root.enqueue.dropPending();
+    }
+
     readonly property var enqueue: Backend.orderedSender((args, done) => {
         const proc = ydotoolProcess.createObject(root, {
             command: ["ydotool", "key"].concat(args),
