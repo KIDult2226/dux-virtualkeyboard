@@ -13,6 +13,31 @@
 
 ---
 
+## 总览 / Overview
+
+![Y900 分离布局虚拟键盘与 Fcitx5 候选](docs/assets/y900/overview.png)
+
+实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · niri + Dux Shell 2.0 · 3840×2560 @120Hz 3× HiDPI · 插件 `dux-plugin-virtualkeyboard-0.0.0.r41.g5674f038-9-aarch64`。
+
+### 一眼看懂有什么改变 / At a glance
+
+| 方面 | 上游原版 | Y900 / 本 fork |
+| --- | --- | --- |
+| 形态 | 仅停靠全键盘 | 停靠/悬浮双形态，分离式拇指布局 + 每侧数字行；拖动/上滑脱离，间隙与高度可调 |
+| 页面 / 输入 | 基础字母 | 5 页（`?123` / `#+=` / `，。` / `∑` / `😊`）、多指 rollover、Shift/Ctrl/Alt 锁存、剪贴板历史、手写钩子 |
+| 输入法 | — | Fcitx5 预编辑/候选栏/翻页；WeTypeX Shift 切换中英文 |
+| 实体键盘 | — | 磁吸/实体键盘检测自动抑制软键盘，仍可手动唤起；Y900 `keyboard_online` 区分充电触点与通信键盘 |
+| 设备适配 | — | Y900 3× HiDPI、触控热插拔与拖拽验证；`dux-plugin-virtualkeyboard` 包 |
+
+### GIF 演示 / Demos
+
+| 功能 | 演示 |
+| --- | --- |
+| 触摸输入拼音 `nihao` → Fcitx5 候选选择 `你好` → 符号页 | ![Touch type and candidate](docs/assets/y900/demo-open-type.gif) |
+| 悬浮 / 停靠形态（实机状态） | ![Floating and docked](docs/assets/y900/demo-float-dock.gif) |
+
+---
+
 # virtualKeyboard
 
 A tablet-grade on-screen keyboard for
