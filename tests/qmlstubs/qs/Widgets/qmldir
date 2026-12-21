@@ -1,0 +1,3 @@
+module qs.Widgets
+Marker 1.0 Marker.qml
+EdgeExclusion 1.0 EdgeExclusion.qml

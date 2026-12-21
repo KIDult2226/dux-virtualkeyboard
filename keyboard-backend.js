@@ -42,7 +42,9 @@ function requiresYdotool(backend) {
 }
 
 // xkb modifier mask bit for Shift_L. The optional `modifiers` field on
-// virtualKeyboard.key is only sent for keys that actually need it.
+// virtualKeyboard.key is only sent for requests that use it; typing itself
+// sends an explicit, queued Shift press/tap/release chord so a virtual
+// Caps/one-shot Shift never stays held in the compositor.
 var SHIFT_MASK = 1;
 
 // Kept here so the QML side never builds a request by hand: it is the one
@@ -63,47 +65,155 @@ function keyRequest(keycode, action, modifiers) {
 // One FIFO per keyboard, never shared via this .pragma library.
 function orderedSender(send) {
     const pending = [];
-    function finished(connected) {
+    let active = null;
+
+    function pump() {
+        if (active !== null || pending.length === 0)
+            return;
+        const entry = pending[0];
+        active = entry;
+        send(entry.request, connected => finish(entry, connected));
+    }
+
+    function finish(entry, connected) {
+        if (active !== entry)
+            return;
+        active = null;
         if (connected === false) {
             // Never replay keystrokes in another session after a disconnect.
             pending.length = 0;
             return;
         }
-        pending.shift();
-        if (pending.length)
-            send(pending[0], finished);
+        const index = pending.indexOf(entry);
+        if (index !== -1)
+            pending.splice(index, 1);
+        pump();
     }
-    return function (request) {
-        pending.push(request);
-        if (pending.length === 1)
-            send(request, finished);
+
+    function deliver(request) {
+        pending.push({ request: request });
+        pump();
+    }
+
+    // Drop requests that have not been handed to the shell yet. An in-flight
+    // request stays first so a following releaseAll still lands after it.
+    deliver.dropPending = function () {
+        if (active !== null) {
+            pending.length = 0;
+            pending.push(active);
+        } else {
+            pending.length = 0;
+        }
+    };
+    return deliver;
+}
+
+// Ordered commit queue shared by every Key delegate. A key reserves an entry
+// on touch-down and resolves it on release. Deferred keys (letters, symbols,
+// pages) have no start hook, so they block later keys until the finger lifts
+// or the gesture is cancelled. Holdable keys (Backspace, Space, Enter, ...)
+// start when they reach the head of the queue.
+function createInputQueue() {
+    const entries = [];
+    let flushing = false;
+
+    function flush() {
+        if (flushing)
+            return;
+        flushing = true;
+        try {
+            let index = 0;
+            while (index < entries.length) {
+                const entry = entries[index];
+                if (entry.state === "held") {
+                    if (entry.started) {
+                        // A holdable key already sent its press; later commits
+                        // may run while it is still down (multi-touch rollover).
+                        index++;
+                        continue;
+                    }
+                    if (entry.start) {
+                        entry.started = true;
+                        entry.start();
+                        index++;
+                        continue;
+                    }
+                    // A deferred key still choosing its character.
+                    break;
+                }
+                entries.splice(index, 1);
+                const action = entry.action;
+                entry.action = null;
+                entry.state = "done";
+                if (action)
+                    action();
+            }
+        } finally {
+            flushing = false;
+        }
+    }
+
+    return {
+        begin: function (start, stop) {
+            const entry = {
+                state: "held",
+                started: false,
+                start: start || null,
+                stop: stop || null,
+                action: null
+            };
+            entries.push(entry);
+            flush();
+            return entry;
+        },
+        resolve: function (entry, action) {
+            if (!entry || entry.state === "done")
+                return;
+            entry.action = action || null;
+            entry.state = "ready";
+            flush();
+        },
+        cancel: function (entry) {
+            if (!entry || entry.state === "done")
+                return;
+            const index = entries.indexOf(entry);
+            if (index === -1)
+                return;
+            entries.splice(index, 1);
+            entry.state = "done";
+            entry.action = null;
+            if (entry.started && entry.stop)
+                entry.stop();
+            flush();
+        },
+        cancelAll: function () {
+            const pending = entries.slice();
+            entries.length = 0;
+            for (let i = 0; i < pending.length; ++i) {
+                const entry = pending[i];
+                entry.state = "done";
+                entry.action = null;
+                if (entry.started && entry.stop)
+                    entry.stop();
+            }
+        },
+        size: function () {
+            return entries.length;
+        }
     };
 }
 
-// Key width scale for the full/paged grid (split keys stretch to their
-// cluster instead, so this only affects the single-area layouts).
-var KEY_WIDTH_DEFAULT_PERCENT = 100;
-var KEY_WIDTH_MIN_PERCENT = 75;
-var KEY_WIDTH_MAX_PERCENT = 120;
+// Long-press threshold in milliseconds (section 2: 350 ms default, tunable
+// 200-500 ms; fast typists can lower it, accidental holds can raise it).
+var LONG_PRESS_DEFAULT_MS = 350;
+var LONG_PRESS_MIN_MS = 200;
+var LONG_PRESS_MAX_MS = 500;
 
-function clampKeyWidthPercent(percent) {
-    var value = Number(percent);
+function clampLongPressMs(milliseconds) {
+    var value = Number(milliseconds);
     if (!isFinite(value))
-        return KEY_WIDTH_DEFAULT_PERCENT;
-    return Math.min(KEY_WIDTH_MAX_PERCENT, Math.max(KEY_WIDTH_MIN_PERCENT, value));
-}
-
-// Key height scale for the split/full grids. 100 = 45px keys; the clamp keeps
-// the board usable and stops a stray drag from covering the whole screen.
-var KEY_HEIGHT_DEFAULT_PERCENT = 100;
-var KEY_HEIGHT_MIN_PERCENT = 70;
-var KEY_HEIGHT_MAX_PERCENT = 150;
-
-function clampKeyHeightPercent(percent) {
-    var value = Number(percent);
-    if (!isFinite(value))
-        return KEY_HEIGHT_DEFAULT_PERCENT;
-    return Math.min(KEY_HEIGHT_MAX_PERCENT, Math.max(KEY_HEIGHT_MIN_PERCENT, value));
+        return LONG_PRESS_DEFAULT_MS;
+    return Math.round(Math.min(LONG_PRESS_MAX_MS, Math.max(LONG_PRESS_MIN_MS, value)));
 }
 
 function describe(backend) {

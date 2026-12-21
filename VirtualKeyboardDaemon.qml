@@ -8,28 +8,44 @@ import qs.Services
 import qs.Modules.Plugins
 import "fcitx-support.js" as FcitxSupport
 import "show-gate.js" as ShowGate
+import "niri-compat.js" as NiriCompat
 
 PluginComponent {
     id: root
 
-    readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", false) : false
+    readonly property bool pinnedOnStartup: pluginService ? pluginService.loadPluginData(pluginId, "pinnedOnStartup", true) : true
     property bool pinned: pinnedOnStartup
+    property bool floating: true
     property bool openRequested: false
-    // Incremented whenever a pending dock/float swap is cancelled or replaced.
-    // A late timer/callLater from an older swap must never open a new surface.
-    property int modeSwitchSerial: 0
-    // Detach seed and remembered home, both in the frame the two keyboard
-    // windows share: x from the window's left edge, y is the card's top as a
-    // distance from the window's bottom edge (the Dock's top). A negative y
-    // means "nothing remembered".
-    property point floatingSeed: Qt.point(0, -1)
-    property point floatingHome: Qt.point(-1, -1)
-
-    // Typed views onto the LazyLoader payloads: `item` is a plain QObject, so
-    // these casts are what let show()/hide()/keyboardVisible type-check.
-    readonly property KeyboardWindow dockedWindow: dockedLoader.item as KeyboardWindow
-    readonly property FloatingKeyboardWindow floatingWindow: floatingLoader.item as FloatingKeyboardWindow
-    readonly property bool keyboardOpen: !!(root.dockedWindow && root.dockedWindow.keyboardVisible) || !!(root.floatingWindow && root.floatingWindow.keyboardVisible)
+    property bool editingText: false
+    // Toolbar / pinnedOnStartup only change the position profile (floating vs
+    // fixed at the bottom). The bottom exclusive area is a separate opt-in;
+    // only an automatic open with dedicatedOnAutoShow=true starts a reserved
+    // session, and any user move / toolbar toggle drops it for this session.
+    property bool dedicatedSession: false
+    readonly property bool dedicatedOnAutoShow: pluginService ? pluginService.loadPluginData(pluginId, "dedicatedOnAutoShow", false) === true : false
+    readonly property bool reserveEdge: ShowGate.reserveActive(root.dedicatedSession, root.floating)
+    property string lastCloseReason: ""
+    property int closeSeq: 0
+    property real lastCloseAt: 0
+    property bool liftSupported: false
+    property bool trustedInputSupported: false
+    property bool textInputGeometrySupported: false
+    property bool capsProbed: false
+    readonly property KeyboardWindow board: loader.item as KeyboardWindow
+    readonly property bool keyboardOpen: !!root.board?.keyboardVisible
+    readonly property bool blocked: NiriService.textInputBlocked === true
+    readonly property int focusedId: root.openRequested ? (NiriService.windows.find(w => w.is_focused)?.id ?? -1) : -1
+    readonly property string overlayScreen: root.keyboardOpen ? (root.board?.screen?.name ?? "") : ""
+    onOverlayScreenChanged: PluginService.setGlobalVar(root.pluginId, "overlayScreen", root.overlayScreen)
+    onBlockedChanged: {
+        if (!root.blocked)
+            return;
+        root.editingText = false;
+        if (root.openRequested)
+            root.closeKeyboard("blocked");
+    }
+    onFocusedIdChanged: if (root.keyboardOpen && !root.board.closing) root.resetInput()
 
     // Every visibility decision goes through show-gate.js: automatic requests
     // are gated by the setting and by a physically attached keyboard; manual
@@ -53,7 +69,7 @@ PluginComponent {
 
         function onChanged() {
             ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
-            root.applyGate(ShowGate.setKeyboardState(root.showGate, keyboardDevices.probed, keyboardDevices.keyboardCount));
+            root.applyGate(ShowGate.setKeyboardState(root.showGate, keyboardDevices.probed, keyboardDevices.keyboardCount), "keyboard_state");
         }
     }
 
@@ -67,7 +83,10 @@ PluginComponent {
         ignoreUnknownSignals: true
 
         function onTextInputActiveChanged(active) {
-            root.applyGate(ShowGate.textInputActiveChanged(root.showGate, active));
+            root.editingText = active;
+            if (!active && root.keyboardOpen)
+                root.resetInput();
+            root.applyGate(ShowGate.textInputActiveChanged(root.showGate, active), "text_input_inactive");
         }
 
         // The user tapped the same text field again. This is distinct from
@@ -75,52 +94,82 @@ PluginComponent {
         // back through the normal gate, so a closed board can reopen for the
         // same edit without a focus bounce.
         function onTextInputRetapped() {
-            root.applyGate(ShowGate.retapped(root.showGate));
+            root.applyGate(ShowGate.retapped(root.showGate), "retap");
         }
     }
 
-    function detachToFloat(left, topFromBottom) {
-        root.floatingSeed = Qt.point(left, topFromBottom);
-        root.pinned = true;
-        if (root.keyboardOpen)
-            Qt.callLater(root.switchWindowMode);
-        else
-            root.openKeyboardNow(true);
+    function dropReserve() {
+        if (root.dedicatedSession)
+            root.dedicatedSession = false;
     }
 
-    function applyGate(gateResult) {
+    function setFloating(value) {
+        // Choosing either regular position mode (fixed at the bottom or
+        // floating) ends an exclusive-area session immediately.
+        const mode = ShowGate.choosePosition(value);
+        root.dedicatedSession = mode.dedicated;
+        root.pinned = mode.floating;
+        if (root.floating === mode.floating)
+            return;
+        keyboardBackend.cancelPendingInput();
+        root.floating = mode.floating;
+    }
+
+    function resetInput() {
+        keyboardBackend.releaseAllKeys();
+        root.board?.clearInput();
+        keyboardBackend.setPage("letters");
+    }
+
+    function applyGate(gateResult, reason) {
         if (!gateResult || !gateResult.action)
             return;
         if (gateResult.action === "open") {
-            // A second open can claim a visible board, not add another surface.
-            // A board that is playing its hide animation is revived in place:
-            // a retap right after a manual close must not be swallowed by the
-            // short exit transition.
-            if (root.openRequested) {
-                if (root.dockedWindow?.closing) {
-                    root.dockedWindow.show();
-                    // A close reversed into an open must land in the mode
-                    // the user has since requested (dock/float may have been
-                    // issued during the exit).
-                    if (root.pinned)
-                        Qt.callLater(root.switchWindowMode);
-                } else if (root.floatingWindow?.closing) {
-                    root.floatingWindow.show();
-                    if (!root.pinned)
-                        Qt.callLater(root.switchWindowMode);
-                }
+            root.probeCapabilities();
+            if (root.blocked) {
+                ShowGate.requestManualClose(root.showGate);
                 return;
             }
-            const dock = !gateResult.manual && root.pluginService?.loadPluginData(root.pluginId, "dockOnAutoShow", false);
-            root.openKeyboardNow(root.pinned && !dock);
+            if (!root.openRequested) {
+                // Historical `dockOnAutoShow` is intentionally not migrated:
+                // older installs can still carry it as true and it must not
+                // force the new zero-reservation overlay back into docked mode.
+                // Only the explicit dedicatedOnAutoShow opt-in starts a
+                // reserved edge, and only for an automatic open.
+                const mode = ShowGate.openMode(gateResult.manual, root.pinned, root.dedicatedOnAutoShow);
+                root.dedicatedSession = mode.dedicated;
+                root.floating = mode.floating;
+                root.openRequested = true;
+                loader.active = true;
+                PluginService.setGlobalVar(root.pluginId, "open", true);
+                root.setImeActive(true);
+            }
+            ShowGate.noteOpened(root.showGate);
+            root.board?.show();
         } else if (gateResult.action === "close") {
-            root.closeKeyboardNow();
+            root.closeKeyboardNow(reason || "gate_close");
         }
+    }
+
+    // Read-only capability probe for the two niri fork features used by the
+    // default overlay: visual-only SetWindowLift and trusted non-focusable
+    // keyboard input. The requests themselves only travel on the persistent
+    // NiriService socket.
+    function probeCapabilities() {
+        if (root.capsProbed || !CompositorService.isNiri)
+            return;
+        root.capsProbed = true;
+        Proc.runCommand("virtualKeyboard.niriCaps", ["niri", "msg", "--json", "capabilities"], (stdout, exitCode) => {
+            const caps = NiriCompat.parseCapabilities(stdout, exitCode);
+            root.liftSupported = caps.lift;
+            root.trustedInputSupported = caps.trustedInput;
+            root.textInputGeometrySupported = caps.textInputGeometry;
+        }, 0, -1, root);
     }
 
     function requestAutoShow() {
         ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
-        root.applyGate(ShowGate.requestAuto(root.showGate));
+        root.applyGate(ShowGate.requestAuto(root.showGate), "auto_request");
     }
 
     KeyboardBackend {
@@ -156,202 +205,80 @@ PluginComponent {
     Component.onCompleted: {
         ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
         root.probeKeyBackend();
+        root.probeCapabilities();
     }
 
     Component.onDestruction: {
-        if (root.openRequested)
+        if (root.openRequested) {
+            root.noteClose("destruction");
             keyboardBackend.releaseAllKeys();
+            PluginService.setGlobalVar(root.pluginId, "overlayScreen", "");
+            PluginService.setGlobalVar(root.pluginId, "open", false);
+        }
+        root.dedicatedSession = false;
         root.setImeActive(false);
+        root.board?.clearTrustedInput();
     }
 
     function finishClose() {
-        // A late signal from the previous window must not close its replacement.
-        if (root.keyboardOpen)
-            return;
+        // Clear trust before LazyLoader detaches the item; connection close
+        // also clears it if this request is lost.
+        root.board?.clearTrustedInput();
         root.openRequested = false;
+        root.dedicatedSession = false;
+        // LazyLoader detaches synchronously and deletes the item later. A
+        // new edit must never remap a proxy with a retiring wl_surface.
+        loader.active = false;
         ShowGate.closed(root.showGate);
         PluginService.setGlobalVar(root.pluginId, "open", false);
-        keyboardBackend.releaseAllKeys();
         root.setImeActive(false);
-        Qt.callLater(root.releaseIdleWindows);
     }
 
     LazyLoader {
-        id: dockedLoader
-
+        id: loader
         active: false
-        onItemChanged: if (root.openRequested && root.dockedWindow) root.dockedWindow.show()
-
+        onItemChanged: if (root.openRequested) root.board?.show()
         KeyboardWindow {
             backend: keyboardBackend
-            onPinRequested: {
-                root.pinned = true;
-                Qt.callLater(root.switchWindowMode);
-            }
-            onDetachRequested: (left, topFromBottom) => root.detachToFloat(left, topFromBottom)
-            onHideStarted: (manual) => {
-                root.cancelModeSwitch();
-                if (manual)
-                    ShowGate.requestManualClose(root.showGate);
-            }
+            floating: root.floating
+            reserved: root.reserveEdge
+            editingText: root.editingText
+            liftSupported: root.liftSupported
+            trustedInputSupported: root.trustedInputSupported
+            textInputGeometrySupported: root.textInputGeometrySupported
+            onPinRequested: root.setFloating(!root.floating)
+            onReserveDropRequested: root.dropReserve()
+            onDismissRequested: root.closeKeyboard("dismiss_button")
             onKeyboardClosed: root.finishClose()
         }
-    }
-
-    LazyLoader {
-        id: floatingLoader
-
-        active: false
-        onItemChanged: if (root.openRequested && root.floatingWindow) root.floatingWindow.show()
-
-        FloatingKeyboardWindow {
-            backend: keyboardBackend
-            seedPoint: root.floatingSeed
-            homePoint: root.floatingHome
-            onPositionSettled: (x, y) => {
-                root.floatingHome = Qt.point(x, y);
-                root.floatingSeed = Qt.point(0, -1);
-            }
-            onUnpinRequested: {
-                root.pinned = false;
-                Qt.callLater(root.switchWindowMode);
-            }
-            onHideStarted: (manual) => {
-                root.cancelModeSwitch();
-                if (manual)
-                    ShowGate.requestManualClose(root.showGate);
-            }
-            onKeyboardClosed: root.finishClose()
-        }
-    }
-
-    function isWindowClosing() {
-        return !!(root.dockedWindow?.closing || root.floatingWindow?.closing)
-    }
-
-    // Stop a pending swap and restore the docked reservation if that swap had
-    // already dropped it. This is safe while a window is merely closing.
-    function cancelModeSwitch() {
-        root.modeSwitchSerial += 1;
-        modeSwapTimer.stop();
-        const docked = root.dockedWindow;
-        if (docked && docked.releaseZone && !docked.closing)
-            docked.restoreReservation();
-    }
-
-    // Defer the swap until the emitting surface's pin handler has returned.
-    function switchWindowMode() {
-        // A swap is a transition between two visible surfaces. If a close
-        // started (or the window is already closing), never resurrect it: the
-        // close owns the exit and a later open chooses the current mode fresh.
-        if (!root.openRequested || root.isWindowClosing())
-            return;
-        const wantFloating = root.pinned;
-        const dockedOpen = !!(root.dockedWindow && root.dockedWindow.keyboardVisible
-                              && !root.dockedWindow.closing);
-        const floatingOpen = !!(root.floatingWindow && root.floatingWindow.keyboardVisible
-                                && !root.floatingWindow.closing);
-        // Reversing dock/float before the callLater/timer runs must cancel the
-        // older swap, not tear down the surface that is already the target.
-        root.cancelModeSwitch();
-        if ((wantFloating && floatingOpen && !dockedOpen)
-                || (!wantFloating && dockedOpen && !floatingOpen))
-            return;
-        const serial = root.modeSwitchSerial;
-        // The window carrying the latched-modifier buttons is about to be
-        // destroyed, so anything it is holding down has to come up first.
-        keyboardBackend.releaseAllKeys();
-        if (root.floatingWindow)
-            root.floatingWindow.reportSettled();
-        // Towards the floating surface the docked reservation has to be gone
-        // *before* the replacement maps. Smithay arranges the work area on the
-        // commit that changes the zone, so this drops the zone and lets one
-        // frame pass: the card is still on screen the whole time, and the
-        // seeded position is measured against the Dock's edge, not against the
-        // still-reserved one.
-        if (wantFloating && root.dockedWindow) {
-            root.dockedWindow.releaseReservation();
-            modeSwapTimer.serial = serial;
-            modeSwapTimer.restart();
-            return;
-        }
-        root.finishWindowModeSwitch(serial);
-    }
-
-    function finishWindowModeSwitch(serial) {
-        if (serial !== undefined && serial !== root.modeSwitchSerial)
-            return;
-        if (!root.openRequested || root.isWindowClosing())
-            return;
-        dockedLoader.active = false;
-        floatingLoader.active = false;
-        root.openKeyboardNow(root.pinned);
-    }
-
-    // One compositor frame: long enough for the zone commit to be arranged,
-    // short enough that the released card is still where the finger left it.
-    Timer {
-        id: modeSwapTimer
-
-        property int serial: 0
-
-        interval: 32
-        repeat: false
-        onTriggered: root.finishWindowModeSwitch(modeSwapTimer.serial)
-    }
-
-    // Closing frees the window, but only once it is certain nothing reopened
-    // it in the meantime -- this runs a tick after keyboardClosed, and a
-    // toggle-spam or close-then-open in that gap would otherwise destroy the
-    // window that was just created.
-    function releaseIdleWindows() {
-        if (root.openRequested)
-            return;
-        dockedLoader.active = false;
-        floatingLoader.active = false;
     }
 
     // Manual entry points (pill, IPC, settings): always allowed, even with a
     // physical keyboard attached, and the gate marks the board as user-owned.
     function openKeyboard() {
-        root.applyGate(ShowGate.requestManualOpen(root.showGate));
+        root.applyGate(ShowGate.requestManualOpen(root.showGate), "manual_open");
     }
 
-    function closeKeyboard() {
+    function noteClose(reason) {
+        const why = reason ? String(reason) : "unknown";
+        root.lastCloseReason = why;
+        root.closeSeq += 1;
+        root.lastCloseAt = Date.now();
+    }
+
+    function closeKeyboard(reason) {
         ShowGate.requestManualClose(root.showGate);
-        root.closeKeyboardNow();
+        root.closeKeyboardNow(reason || "manual_close");
     }
 
-    // Applying a gate decision. These never change the gate's ownership.
-    function openKeyboardNow(floating: bool) {
-        ShowGate.noteOpened(root.showGate);
-        root.openRequested = true;
-        if (floating) {
-            floatingLoader.active = true;
-            if (root.floatingWindow)
-                root.floatingWindow.show();
-        } else {
-            dockedLoader.active = true;
-            if (root.dockedWindow)
-                root.dockedWindow.show();
-        }
-        PluginService.setGlobalVar(root.pluginId, "open", true);
-        root.setImeActive(true);
-    }
-
-    function closeKeyboardNow() {
-        // Programmatic closes pass manual=false: the gate has already been
-        // updated by whatever asked for the close (focus loss, hotplug, or the
-        // manual IPC path). Only a hide started by the card's own button /
-        // Escape marks an extra manual dismissal.
-        // A close supersedes any pending dock/float swap; otherwise the 32ms
-        // timer (or a queued callLater) can fire while the exit animation is
-        // still running and call openKeyboardNow() again.
-        root.cancelModeSwitch();
-        if (root.dockedWindow?.keyboardVisible)
-            root.dockedWindow.hide(false);
-        else if (root.floatingWindow?.keyboardVisible)
-            root.floatingWindow.hide(false);
+    function closeKeyboardNow(reason) {
+        if (!root.openRequested || root.board?.closing)
+            return;
+        root.noteClose(reason || "unknown");
+        root.dedicatedSession = false;
+        root.resetInput();
+        if (root.keyboardOpen)
+            root.board.hide();
         else
             root.finishClose();
     }
@@ -366,7 +293,7 @@ PluginComponent {
             if (wantOpen && !root.keyboardOpen && !root.openRequested)
                 root.openKeyboard();
             else if (!wantOpen && root.openRequested)
-                root.closeKeyboard();
+                root.closeKeyboard("global_close");
         }
     }
 
@@ -375,7 +302,7 @@ PluginComponent {
 
         function toggle(): string {
             if (root.openRequested) {
-                root.closeKeyboard();
+                root.closeKeyboard("ipc_toggle");
                 return "VIRTUALKEYBOARD_CLOSED";
             }
             root.openKeyboard();
@@ -388,23 +315,20 @@ PluginComponent {
         }
 
         function dock(): string {
-            root.pinned = false;
-            if (root.keyboardOpen)
-                Qt.callLater(root.switchWindowMode);
+            root.setFloating(false);
             return "DOCKED";
         }
 
         function float(): string {
-            root.pinned = true;
-            if (root.keyboardOpen)
-                Qt.callLater(root.switchWindowMode);
+            root.setFloating(true);
             return "FLOATING";
         }
 
         function adjust(): string {
-            keyboardBackend.adjustMode = !keyboardBackend.adjustMode;
             if (!root.keyboardOpen)
                 root.openKeyboard();
+            if (!root.blocked)
+                keyboardBackend.adjustMode = !keyboardBackend.adjustMode;
             return keyboardBackend.adjustMode ? "ADJUST_ON" : "ADJUST_OFF";
         }
 
@@ -428,7 +352,7 @@ PluginComponent {
         }
 
         function close(): string {
-            root.closeKeyboard();
+            root.closeKeyboard("ipc_close");
             return "VIRTUALKEYBOARD_CLOSED";
         }
 
@@ -452,28 +376,68 @@ PluginComponent {
         }
 
         function state(): string {
-            const fw = root.floatingWindow;
-            const dw = root.dockedWindow;
+            const window = root.board;
+            const floating = root.openRequested ? root.floating : root.pinned;
+            const reserved = !!window?.reserved;
+            const manual = root.showGate.manual === true;
             return JSON.stringify({
-                pinned: root.openRequested ? floatingLoader.active : root.pinned,
+                pinned: root.openRequested ? root.floating : root.pinned,
+                pinnedPreference: root.pinned,
+                floating: floating,
+                fixed: !floating,
+                // Position compatibility: docked means fixed at the bottom,
+                // while reserved/reserveEdge describe the exclusive-area opt-in.
+                docked: !floating,
+                reserved: reserved,
+                mode: floating ? "floating" : "fixed",
+                dedicated: root.dedicatedSession,
+                reserveEdge: root.reserveEdge,
                 openRequested: root.openRequested,
                 keyboardOpen: root.keyboardOpen,
-                dockedActive: dockedLoader.active,
-                dockedItem: !!dockedLoader.item,
-                dockedExists: !!dw,
-                dockedVisible: dw ? dw.visible : null,
-                dockedScreen: dw && dw.screen ? dw.screen.name : null,
-                dockedW: dw ? dw.width : null,
-                dockedH: dw ? dw.height : null,
-                floatingActive: floatingLoader.active,
-                floatingItem: !!floatingLoader.item,
-                floatingExists: !!fw,
-                floatingVisible: fw ? fw.visible : null,
-                floatingScreen: fw && fw.screen ? fw.screen.name : null,
-                floatingW: fw ? fw.width : null,
-                floatingH: fw ? fw.height : null,
-                floatingImplicitW: fw ? fw.implicitWidth : null,
-                floatingImplicitH: fw ? fw.implicitHeight : null
+                keyboardVisible: !!window?.keyboardVisible,
+                screen: root.overlayScreen,
+                closing: !!window?.closing,
+                revealRunning: !!window?.revealRunning,
+                revealProgress: window?.revealProgress ?? 0,
+                frame: window?.frame ?? null,
+                inset: window?.workInset ?? 0,
+                fieldKnown: !!window?.fieldKnown,
+                lift: window?.windowLift ?? 0,
+                liftSupported: root.liftSupported,
+                trustedInput: !!window?.trustedInputActive,
+                trustedInputSupported: root.trustedInputSupported,
+                trustedInputStatus: window?.trustedInputStatus ?? "idle",
+                geometrySupported: root.textInputGeometrySupported,
+                geometryKnown: !!window?.geometryApplied,
+                geometryKind: window?.geometryAppliedKind ?? "",
+                geometryStatus: window?.geometryStatus ?? "idle",
+                blur: !!window?.blurActive,
+                layout: keyboardBackend.layoutMode,
+                page: keyboardBackend.page,
+                adjusting: keyboardBackend.adjustMode,
+                clipboard: keyboardBackend.clipboardOpen,
+                shift: keyboardBackend.shiftMode,
+                editingText: root.editingText,
+                blocked: root.blocked,
+                manual: manual,
+                auto: !manual,
+                source: manual ? "manual" : "auto",
+                showGate: {
+                    open: root.showGate.open === true,
+                    manual: manual,
+                    textInputActive: root.showGate.textInputActive === true,
+                    textInputDismissed: root.showGate.textInputDismissed === true,
+                    pending: root.showGate.pending === true,
+                    autoEnabled: root.showGate.autoEnabled === true,
+                    probed: root.showGate.probed === true,
+                    keyboardCount: root.showGate.keyboardCount,
+                    editingText: root.editingText,
+                    blocked: root.blocked
+                },
+                closeReason: root.lastCloseReason,
+                lastCloseReason: root.lastCloseReason,
+                closeSeq: root.closeSeq,
+                closeAt: root.lastCloseAt
             });
         }
     }

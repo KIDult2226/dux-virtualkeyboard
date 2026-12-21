@@ -67,16 +67,20 @@ Item {
     }
 
     Rectangle {
-        anchors.fill: parent
+        anchors.centerIn: parent
+        width: 64
+        height: 5
         radius: height / 2
-        color: root.fillColor
-        border.width: 1
+        color: root._dragging ? root.gripColor : root.fillColor
         border.color: root.gripColor
+        border.width: 1
+        visible: !root.label
     }
 
     Row {
         id: dots
 
+        visible: root.label !== ""
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: parent.height / 2 - height / 2 - (root.label ? 5 : 0)

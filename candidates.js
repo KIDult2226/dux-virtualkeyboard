@@ -96,3 +96,47 @@ function hasNextPage(cursor, pageSize, totalCount) {
         return false;
     return pageStartIndex(cursor, size) + size < total;
 }
+
+// Split the current IME page between the two split-keyboard candidate strips.
+// Left owns the leading floor(count / 2) items and right owns the rest, so
+// reading left then right reproduces the page order exactly once. The full
+// strip (and an unknown/invalid side) owns the whole page.
+function visibleBounds(candidateCount, side) {
+    var count = Math.floor(Number(candidateCount));
+    if (!isFinite(count) || count <= 0)
+        return { offset: 0, count: 0 };
+    if (side === "left")
+        return { offset: 0, count: Math.floor(count / 2) };
+    if (side === "right") {
+        var leading = Math.floor(count / 2);
+        return { offset: leading, count: count - leading };
+    }
+    return { offset: 0, count: count };
+}
+
+function visibleCandidates(list, side) {
+    var result = [];
+    if (!list || typeof list.length !== "number")
+        return result;
+    var bounds = visibleBounds(list.length, side);
+    for (var i = 0; i < bounds.count; i++)
+        result.push(list[bounds.offset + i]);
+    return result;
+}
+
+// Global vkSelectCandidate index for a tap on visible candidate
+// `localIndexInSlice` inside a side strip.
+function sliceSelectionIndex(localIndexInSlice, side, candidateCount, pageStartValue) {
+    var bounds = visibleBounds(candidateCount, side);
+    var start = Number(pageStartValue);
+    if (!isFinite(start) || start < 0)
+        start = 0;
+    return selectionIndex(localIndexInSlice, Math.floor(start) + bounds.offset);
+}
+
+// Index within a side strip that should be highlighted for `cursor`, or a
+// value outside [0, count) when the cursor sits on the other strip.
+function sliceHighlightIndex(cursor, side, candidateCount, pageStartValue) {
+    var bounds = visibleBounds(candidateCount, side);
+    return localIndex(cursor, pageStartValue) - bounds.offset;
+}

@@ -13,14 +13,11 @@ const backend = loadQmlJs("keyboard-backend.js", [
     "requiresYdotool",
     "keyRequest",
     "orderedSender",
-    "clampKeyHeightPercent",
-    "clampKeyWidthPercent",
-    "KEY_WIDTH_DEFAULT_PERCENT",
-    "KEY_WIDTH_MIN_PERCENT",
-    "KEY_WIDTH_MAX_PERCENT",
-    "KEY_HEIGHT_DEFAULT_PERCENT",
-    "KEY_HEIGHT_MIN_PERCENT",
-    "KEY_HEIGHT_MAX_PERCENT",
+    "createInputQueue",
+    "LONG_PRESS_DEFAULT_MS",
+    "LONG_PRESS_MIN_MS",
+    "LONG_PRESS_MAX_MS",
+    "clampLongPressMs",
     "describe",
     "SHIFT_MASK"
 ]);
@@ -95,6 +92,23 @@ test("a disconnected keyboard never replays pending input on the next connection
     assert.deepEqual(sent.map(item => item.request.keycode), [2, 4]);
 });
 
+test("dropPending keeps the in-flight request but drops queued keystrokes", () => {
+    const sent = [];
+    const deliver = backend.orderedSender((request, done) => sent.push({ request, done }));
+    deliver(backend.keyRequest(2));
+    deliver(backend.keyRequest(3));
+    deliver(backend.keyRequest(4));
+    assert.deepEqual(sent.map(item => item.request.keycode), [2]);
+    deliver.dropPending();
+    // The queued keystrokes are gone; releaseAll can be queued behind the
+    // in-flight one without any of the dropped keys being sent.
+    deliver(null);
+    sent[0].done(true);
+    assert.deepEqual(sent.map(item => item.request), [backend.keyRequest(2), null]);
+    sent[1].done(true);
+    assert.equal(sent.length, 2);
+});
+
 test("backend names are human readable", () => {
     assert.equal(backend.describe("virtualkeyboard"), "Wayland virtual keyboard");
     assert.equal(backend.describe("ydotool"), "ydotool");
@@ -104,23 +118,93 @@ test("backend names are human readable", () => {
     assert.equal(backend.NONE, "none");
 });
 
-test("key height percent is clamped so a stray drag cannot hide the board", () => {
-    assert.equal(backend.KEY_HEIGHT_DEFAULT_PERCENT, 100);
-    assert.equal(backend.KEY_HEIGHT_MIN_PERCENT, 70);
-    assert.equal(backend.KEY_HEIGHT_MAX_PERCENT, 150);
-    assert.equal(backend.clampKeyHeightPercent(400), 150);
-    assert.equal(backend.clampKeyHeightPercent(10), 70);
-    assert.equal(backend.clampKeyHeightPercent("nonsense"), 100);
-    assert.equal(backend.clampKeyHeightPercent(undefined), 100);
-    assert.equal(backend.clampKeyHeightPercent(120), 120);
+test("long-press threshold defaults to 350 ms and clamps to 200-500 ms", () => {
+    assert.equal(backend.LONG_PRESS_DEFAULT_MS, 350);
+    assert.equal(backend.LONG_PRESS_MIN_MS, 200);
+    assert.equal(backend.LONG_PRESS_MAX_MS, 500);
+    assert.equal(backend.clampLongPressMs(350), 350);
+    assert.equal(backend.clampLongPressMs(100), 200);
+    assert.equal(backend.clampLongPressMs(900), 500);
+    assert.equal(backend.clampLongPressMs("250"), 250);
+    assert.equal(backend.clampLongPressMs("nonsense"), 350);
+    assert.equal(backend.clampLongPressMs(undefined), 350);
+    assert.equal(backend.clampLongPressMs(NaN), 350);
 });
 
-test("key width percent is clamped to the single-area range", () => {
-    assert.equal(backend.KEY_WIDTH_DEFAULT_PERCENT, 100);
-    assert.equal(backend.KEY_WIDTH_MIN_PERCENT, 75);
-    assert.equal(backend.KEY_WIDTH_MAX_PERCENT, 120);
-    assert.equal(backend.clampKeyWidthPercent(300), 120);
-    assert.equal(backend.clampKeyWidthPercent(10), 75);
-    assert.equal(backend.clampKeyWidthPercent("nonsense"), 100);
-    assert.equal(backend.clampKeyWidthPercent(110), 110);
+// --- Ordered input tickets ------------------------------------------------
+
+function ticketHarness() {
+    const events = [];
+    const queue = backend.createInputQueue();
+    const start = id => () => events.push(`down:${id}`);
+    const stop = id => () => events.push(`cancel:${id}`);
+    return { events, queue, start, stop };
+}
+
+test("a deferred key blocks later commits even if the later finger lifts first", () => {
+    const { events, queue } = ticketHarness();
+    const a = queue.begin();
+    const b = queue.begin();
+    queue.resolve(b, () => events.push("commit:b"));
+    assert.deepEqual(events, []);
+    queue.resolve(a, () => events.push("commit:a"));
+    assert.deepEqual(events, ["commit:a", "commit:b"]);
+    assert.equal(queue.size(), 0);
+});
+
+test("an unresolved symbol choice never lets the next key commit early", () => {
+    const { events, queue } = ticketHarness();
+    const g = queue.begin();
+    const k = queue.begin();
+    queue.resolve(k, () => events.push("commit:k"));
+    queue.resolve(g, () => events.push("commit:&"));
+    assert.deepEqual(events, ["commit:&", "commit:k"]);
+});
+
+test("cancelling a blocked key skips its commit and releases the next one", () => {
+    const { events, queue } = ticketHarness();
+    const a = queue.begin();
+    const b = queue.begin();
+    queue.resolve(b, () => events.push("commit:b"));
+    queue.cancel(a);
+    assert.deepEqual(events, ["commit:b"]);
+    assert.equal(queue.size(), 0);
+});
+
+test("holdable keys press on touch-down and release in order", () => {
+    const { events, queue, start, stop } = ticketHarness();
+    const space = queue.begin(start("space"), stop("space"));
+    assert.deepEqual(events, ["down:space"]);
+    const letter = queue.begin();
+    queue.resolve(letter, () => events.push("commit:letter"));
+    assert.deepEqual(events, ["down:space", "commit:letter"]);
+    queue.resolve(space, () => events.push("up:space"));
+    assert.deepEqual(events, ["down:space", "commit:letter", "up:space"]);
+    assert.equal(queue.size(), 0);
+})
+
+test("a direct key blocked behind a deferred key starts only after it resolves", () => {
+    const { events, queue, start, stop } = ticketHarness();
+    const letter = queue.begin();
+    const backspace = queue.begin(start("backspace"), stop("backspace"));
+    assert.deepEqual(events, []);
+    queue.resolve(letter, () => events.push("commit:letter"));
+    assert.deepEqual(events, ["commit:letter", "down:backspace"]);
+    queue.cancel(backspace);
+    assert.deepEqual(events, ["commit:letter", "down:backspace", "cancel:backspace"]);
+    assert.equal(queue.size(), 0);
+});
+
+test("cancelAll releases started holds and drops pending commits", () => {
+    const { events, queue } = ticketHarness();
+    const letter = queue.begin();
+    const backspace = queue.begin(() => events.push("down:backspace"), () => events.push("cancel:backspace"));
+    queue.resolve(letter, () => events.push("commit:letter"));
+    assert.deepEqual(events, ["commit:letter", "down:backspace"]);
+    const pending = queue.begin();
+    queue.cancelAll();
+    assert.deepEqual(events, ["commit:letter", "down:backspace", "cancel:backspace"]);
+    queue.resolve(pending, () => events.push("stale"));
+    assert.deepEqual(events, ["commit:letter", "down:backspace", "cancel:backspace"]);
+    assert.equal(queue.size(), 0);
 });

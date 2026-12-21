@@ -13,7 +13,11 @@ const candidates = loadQmlJs("candidates.js", [
     "selectionIndex",
     "localIndex",
     "hasPrevPage",
-    "hasNextPage"
+    "hasNextPage",
+    "visibleBounds",
+    "visibleCandidates",
+    "sliceSelectionIndex",
+    "sliceHighlightIndex"
 ]);
 
 test("page size mirrors the visible candidate count", () => {
@@ -86,4 +90,50 @@ test("page arrows reflect real page boundaries", () => {
     assert.equal(candidates.hasNextPage(5, 5, 10), false);
     assert.equal(candidates.hasNextPage(5, 5, 11), true);
     assert.equal(candidates.hasNextPage(0, 5, 0), false);
+});
+
+test("side strips split one candidate page without duplicates", () => {
+    const page = ["你", "尼", "呢", "泥", "拟"];
+    assert.deepEqual(candidates.visibleBounds(5, "left"), { offset: 0, count: 2 });
+    assert.deepEqual(candidates.visibleBounds(5, "right"), { offset: 2, count: 3 });
+    assert.deepEqual(candidates.visibleBounds(5, "full"), { offset: 0, count: 5 });
+    assert.deepEqual(candidates.visibleBounds(5, "bogus"), { offset: 0, count: 5 });
+    assert.deepEqual(candidates.visibleBounds(0, "left"), { offset: 0, count: 0 });
+    assert.deepEqual(candidates.visibleBounds(-3, "right"), { offset: 0, count: 0 });
+
+    const left = candidates.visibleCandidates(page, "left");
+    const right = candidates.visibleCandidates(page, "right");
+    assert.deepEqual(left, ["你", "尼"]);
+    assert.deepEqual(right, ["呢", "泥", "拟"]);
+    assert.deepEqual(left.concat(right), page);
+    assert.deepEqual(candidates.visibleCandidates(page, "full"), page);
+    assert.deepEqual(candidates.visibleCandidates([], "left"), []);
+    assert.deepEqual(candidates.visibleCandidates(null, "right"), []);
+
+    // A page with one candidate leaves the right strip to show it.
+    assert.deepEqual(candidates.visibleCandidates(["only"], "left"), []);
+    assert.deepEqual(candidates.visibleCandidates(["only"], "right"), ["only"]);
+});
+
+test("side taps keep global selection indexes across pages", () => {
+    // Second page of 5-candidate pages: page start 10, cursor 13.
+    const pageStart = 10;
+    const count = 5;
+    assert.equal(candidates.sliceSelectionIndex(0, "left", count, pageStart), 10);
+    assert.equal(candidates.sliceSelectionIndex(1, "left", count, pageStart), 11);
+    // Right strip starts at page index 2, so its first tap is candidate 12.
+    assert.equal(candidates.sliceSelectionIndex(0, "right", count, pageStart), 12);
+    assert.equal(candidates.sliceSelectionIndex(2, "right", count, pageStart), 14);
+    assert.equal(candidates.sliceSelectionIndex(3, "full", count, pageStart), 13);
+
+    assert.equal(candidates.sliceHighlightIndex(13, "left", count, pageStart), 3);
+    assert.equal(candidates.sliceHighlightIndex(13, "left", count, pageStart) >= candidates.visibleBounds(count, "left").count, true);
+    assert.equal(candidates.sliceHighlightIndex(13, "right", count, pageStart), 1);
+    assert.equal(candidates.sliceHighlightIndex(10, "left", count, pageStart), 0);
+    assert.equal(candidates.sliceHighlightIndex(11, "right", count, pageStart), -1);
+    assert.equal(candidates.sliceHighlightIndex(13, "full", count, pageStart), 3);
+
+    // Round trip on the right strip: highlight index selects the same global index.
+    const rightHighlight = candidates.sliceHighlightIndex(14, "right", count, pageStart);
+    assert.equal(candidates.sliceSelectionIndex(rightHighlight, "right", count, pageStart), 14);
 });
