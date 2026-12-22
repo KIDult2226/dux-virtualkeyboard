@@ -154,12 +154,22 @@ case. This never changes the physical keyboard's Caps Lock state.
 ## Install
 
 Requires a Dux Shell build with the `virtualkeyboard` capability, or `ydotool`
-on `PATH`. Install `focus-rect.py` next to the QML and JavaScript files, with
-Python 3, PyGObject and AT-SPI (`python-gobject` and `at-spi2-core` on Arch).
-The plugin runs it as `focus-rect.py PID WIDTH HEIGHT` with the focused
-window's niri logical size and consumes `{"x","y","w","h"}` (content-local
-logical coordinates) or `null`. The helper reports rectangles, not typed
-text, and exits with the editor session. The plugin does not need a build step.
+on `PATH`. Install `focus-rect.py` and `touch-retap.py` next to the QML and
+JavaScript files, with Python 3, PyGObject, AT-SPI and python-evdev
+(`python-gobject`, `at-spi2-core` and `python-evdev` on Arch). The plugin runs
+`focus-rect.py PID WIDTH HEIGHT` with the focused window's niri logical size
+and consumes `{"x","y","w","h"}` (content-local logical coordinates) or
+`null`. The helper reports rectangles, not typed text, and exits with the
+editor session. While an XWayland/Fcitx5 text field is focused and the
+keyboard is hidden, the daemon runs `touch-retap.py` read-only to detect a
+screen tap and reopen the keyboard; it never grabs the touchscreen.
+
+For XWayland/Fcitx4 clients such as WPS, build and install the bundled
+`fcitx-addon/duximefocus.cpp` into `/usr/lib/fcitx5/libduximefocus.so` and
+`/usr/share/fcitx5/addon/duximefocus.conf`, then restart Fcitx5. It watches all
+Fcitx5 input contexts and broadcasts `org.dux.ImeFocus1.FocusChanged` and
+`Retapped` on the session bus. Optional handwriting recognition uses the
+separate `dux-handwriting` D-Bus service (`org.fcitx.Fcitx5.Handwriting`).
 
 For this fork install `dux-plugin-virtualkeyboard` from the
 [desktop stack](https://github.com/KIDult2226/desktop-env-forks) together
