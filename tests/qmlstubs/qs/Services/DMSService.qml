@@ -6,12 +6,43 @@ QtObject {
     property var capabilities: ["virtualkeyboard", "clipboard"]
     property var requests: []
     property var copyResponder: null
+    property var dbusSubscriptions: []
+    property int dbusSubscriptionSeq: 0
+    signal connectionStateChanged
+    signal dbusSignalReceived(string subscriptionId, var data)
 
     function reset() {
         requests = [];
         isConnected = true;
         capabilities = ["virtualkeyboard", "clipboard"];
         copyResponder = null;
+        dbusSubscriptions = [];
+        dbusSubscriptionSeq = 0;
+    }
+
+    function dbusSubscribe(bus, sender, path, iface, member, callback) {
+        dbusSubscriptionSeq += 1;
+        const subscriptionId = "stub-" + dbusSubscriptionSeq;
+        dbusSubscriptions = dbusSubscriptions.concat([{
+            subscriptionId: subscriptionId,
+            bus: bus,
+            sender: sender || "",
+            path: path || "",
+            interface: iface || "",
+            member: member || ""
+        }]);
+        if (callback) {
+            callback({
+                ok: true,
+                result: { subscriptionId: subscriptionId }
+            });
+        }
+    }
+
+    function dbusUnsubscribe(subscriptionId, callback) {
+        dbusSubscriptions = dbusSubscriptions.filter(s => s.subscriptionId !== subscriptionId);
+        if (callback)
+            callback({ ok: true });
     }
 
     function sendRequest(method, params, callback) {

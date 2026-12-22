@@ -12,6 +12,7 @@ const Gate = loadQmlJs("show-gate.js", [
     "closed",
     "noteOpened",
     "textInputActiveChanged",
+    "textInputActivated",
     "retapped",
     "setKeyboardState",
     "openMode",
@@ -245,6 +246,50 @@ test("repeated activation while open does not change ownership", () => {
     const again = Gate.textInputActiveChanged(s, true);
     assert.equal(again.action, "");
     assert.equal(s.manual, true);
+});
+
+test("a fresh IME activation opens for an XWayland app and is auto-owned", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    const r = Gate.textInputActivated(s);
+    assert.equal(r.action, "open");
+    assert.equal(r.manual, false);
+    assert.equal(s.open, true);
+    assert.equal(s.textInputActive, true);
+    assert.equal(s.textInputDismissed, false);
+});
+
+test("a fresh IME activation can reopen a field after a manual close", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    assert.equal(Gate.textInputActivated(s).action, "open");
+    Gate.requestManualClose(s);
+    assert.equal(s.open, false);
+    assert.equal(s.textInputDismissed, true);
+    assert.equal(Gate.textInputActivated(s).action, "open");
+    assert.equal(s.open, true);
+    assert.equal(s.textInputDismissed, false);
+});
+
+test("fresh IME activation still respects keyboard attachment and the setting", () => {
+    const withKeyboard = fresh();
+    Gate.setKeyboardState(withKeyboard, true, 1);
+    assert.equal(Gate.textInputActivated(withKeyboard).action, "");
+    assert.equal(withKeyboard.open, false);
+
+    const disabled = fresh(false);
+    Gate.setKeyboardState(disabled, true, 0);
+    assert.equal(Gate.textInputActivated(disabled).action, "");
+    assert.equal(disabled.open, false);
+});
+
+test("focus loss closes an IME-opened board", () => {
+    const s = fresh();
+    Gate.setKeyboardState(s, true, 0);
+    Gate.textInputActivated(s);
+    assert.equal(Gate.textInputActiveChanged(s, false).action, "close");
+    assert.equal(s.open, false);
+    assert.equal(s.textInputActive, false);
 });
 
 test("the legacy Fcitx request still works without the new signal", () => {

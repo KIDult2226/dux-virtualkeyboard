@@ -183,6 +183,16 @@ function textInputActiveChanged(state, active) {
     return requestAuto(state);
 }
 
+// A fresh text-input activation from an IME frontend (for example Fcitx4's
+// CurrentIM signal for XWayland/X11 applications like WPS). Unlike a repeated
+// Wayland text-input activation, this is a new focus/activate event and may
+// clear a manual dismissal for the newly focused field.
+function textInputActivated(state) {
+    state.textInputActive = true;
+    state.textInputDismissed = false;
+    return requestAuto(state);
+}
+
 // probed/keyboardCount come from KeyboardDevices. Returns an action when the
 // new answer decides a pending request or a connection must close an
 // automatically opened keyboard.

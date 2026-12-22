@@ -315,9 +315,11 @@ centre. Each half keeps its own number keys and punctuation pages.
   with a `duration`/`level` file; they fall back to the shell's `haptics`
   capability and otherwise do nothing at all.
 - The keyboard opens itself on a text-input activation forwarded by Dux
-  (`NiriService.textInputActiveChanged`) or on Fcitx5's virtual-keyboard
-  request, but only when no physical keyboard is attached and the setting
-  above allows it. Connecting a keyboard closes only an automatically opened
+  (`NiriService.textInputActiveChanged`), on Fcitx5's `org.dux.ImeFocus1`
+  broadcast (emitted by the bundled `fcitx-addon/duximefocus.cpp` bridge for
+  every Fcitx5 input context, including XWayland/XIM/Fcitx4 clients such as
+  WPS), or on Fcitx5's virtual-keyboard request, but only when no physical
+  keyboard is attached and the setting above allows it. Connecting a keyboard closes only an automatically opened
   board; a manual one stays, and manual open/toggle/pill always works.
   Disconnecting a keyboard merely lifts the suppression — it does not pop the
   keyboard. Closing it by hand suppresses duplicate IME requests. A new

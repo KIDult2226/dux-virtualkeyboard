@@ -32,6 +32,9 @@ PluginComponent {
     property bool trustedInputSupported: false
     property bool textInputGeometrySupported: false
     property bool capsProbed: false
+    property string imeFocusSubscriptionId: ""
+    property bool waylandTextInputActive: false
+    property bool imeTextInputActive: false
     readonly property KeyboardWindow board: loader.item as KeyboardWindow
     readonly property bool keyboardOpen: !!root.board?.keyboardVisible
     readonly property bool blocked: NiriService.textInputBlocked === true
@@ -41,6 +44,9 @@ PluginComponent {
     onBlockedChanged: {
         if (!root.blocked)
             return;
+        root.waylandTextInputActive = false;
+        root.imeTextInputActive = false;
+        imeFocusLostTimer.stop();
         root.editingText = false;
         if (root.openRequested)
             root.closeKeyboard("blocked");
@@ -83,10 +89,13 @@ PluginComponent {
         ignoreUnknownSignals: true
 
         function onTextInputActiveChanged(active) {
-            root.editingText = active;
-            if (!active && root.keyboardOpen)
-                root.resetInput();
-            root.applyGate(ShowGate.textInputActiveChanged(root.showGate, active), "text_input_inactive");
+            root.waylandTextInputActive = active === true;
+            if (root.waylandTextInputActive) {
+                root.editingText = true;
+                root.applyGate(ShowGate.textInputActiveChanged(root.showGate, true), "text_input_active");
+            } else {
+                root.syncTextInputActive("text_input_inactive");
+            }
         }
 
         // The user tapped the same text field again. This is distinct from
@@ -96,6 +105,87 @@ PluginComponent {
         function onTextInputRetapped() {
             root.applyGate(ShowGate.retapped(root.showGate), "retap");
         }
+    }
+
+    function syncTextInputActive(reason) {
+        const active = root.waylandTextInputActive || root.imeTextInputActive;
+        if (active) {
+            root.editingText = true;
+            if (!root.showGate.textInputActive)
+                root.applyGate(ShowGate.textInputActiveChanged(root.showGate, true), reason || "text_input_active");
+            return;
+        }
+        root.editingText = false;
+        if (root.keyboardOpen)
+            root.resetInput();
+        root.applyGate(ShowGate.textInputActiveChanged(root.showGate, false), reason || "text_input_inactive");
+    }
+
+    // Fcitx5's focus bridge broadcasts FocusChanged for every input context,
+    // including XWayland/XIM/Fcitx4 clients such as WPS that never speak
+    // Wayland text-input-v3. A short release debounce avoids closing and
+    // reopening the keyboard when Fcitx5 moves focus between two fields in the
+    // same focus group.
+    function onImeTextInputActivated(reason) {
+        imeFocusLostTimer.stop();
+        root.imeTextInputActive = true;
+        root.editingText = true;
+        root.applyGate(ShowGate.textInputActivated(root.showGate), reason || "ime_text_input");
+    }
+
+    function clearImeTextInput(reason) {
+        imeFocusLostTimer.stop();
+        if (!root.imeTextInputActive)
+            return;
+        root.imeTextInputActive = false;
+        root.syncTextInputActive(reason || "ime_text_input_inactive");
+    }
+
+    function scheduleImeTextInputRelease() {
+        if (!root.imeTextInputActive)
+            return;
+        imeFocusLostTimer.restart();
+    }
+
+    function ensureImeFocusSubscription() {
+        if (!DMSService.isConnected || typeof DMSService.dbusSubscribe !== "function")
+            return;
+        if (root.imeFocusSubscriptionId !== "")
+            return;
+        root.imeFocusSubscriptionId = "pending";
+        DMSService.dbusSubscribe("session", "org.fcitx.Fcitx5", "",
+            "org.dux.ImeFocus1", "FocusChanged", response => {
+                if (response && !response.error && response.result && response.result.subscriptionId)
+                    root.imeFocusSubscriptionId = String(response.result.subscriptionId);
+                else
+                    root.imeFocusSubscriptionId = "";
+            });
+    }
+
+    function handleImeDbusSignal(subscriptionId, data) {
+        if (!subscriptionId || subscriptionId !== root.imeFocusSubscriptionId)
+            return;
+        const body = data ? data.body : null;
+        const active = Array.isArray(body) ? body[0] === true : body === true;
+        if (active)
+            root.onImeTextInputActivated("ime_text_input");
+        else
+            root.scheduleImeTextInputRelease();
+    }
+
+    function handleDmsConnectionChanged() {
+        if (!DMSService.isConnected) {
+            root.imeFocusSubscriptionId = "";
+            return;
+        }
+        root.ensureImeFocusSubscription();
+    }
+
+    Timer {
+        id: imeFocusLostTimer
+        interval: 80
+        repeat: false
+        onTriggered: root.clearImeTextInput("ime_focus_out")
     }
 
     function dropReserve() {
@@ -198,6 +288,19 @@ PluginComponent {
         }
     }
 
+    Connections {
+        target: DMSService
+        ignoreUnknownSignals: true
+
+        function onConnectionStateChanged() {
+            root.handleDmsConnectionChanged();
+        }
+
+        function onDbusSignalReceived(subscriptionId, data) {
+            root.handleImeDbusSignal(subscriptionId, data);
+        }
+    }
+
     function setImeActive(value) {
         FcitxSupport.setActive(Fcitx5Service, value);
     }
@@ -206,9 +309,15 @@ PluginComponent {
         ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
         root.probeKeyBackend();
         root.probeCapabilities();
+        root.ensureImeFocusSubscription();
     }
 
     Component.onDestruction: {
+        imeFocusLostTimer.stop();
+        if (typeof DMSService.dbusUnsubscribe === "function" &&
+                root.imeFocusSubscriptionId !== "" &&
+                root.imeFocusSubscriptionId !== "pending")
+            DMSService.dbusUnsubscribe(root.imeFocusSubscriptionId);
         if (root.openRequested) {
             root.noteClose("destruction");
             keyboardBackend.releaseAllKeys();
@@ -426,6 +535,8 @@ PluginComponent {
                     open: root.showGate.open === true,
                     manual: manual,
                     textInputActive: root.showGate.textInputActive === true,
+                    waylandTextInputActive: root.waylandTextInputActive === true,
+                    imeTextInputActive: root.imeTextInputActive === true,
                     textInputDismissed: root.showGate.textInputDismissed === true,
                     pending: root.showGate.pending === true,
                     autoEnabled: root.showGate.autoEnabled === true,
