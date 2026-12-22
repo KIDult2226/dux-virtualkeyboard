@@ -3,3 +3,4 @@ StyledRect 1.0 StyledRect.qml
 StyledText 1.0 StyledText.qml
 DIcon 1.0 DIcon.qml
 DRipple 1.0 DRipple.qml
+DActionButton 1.0 DActionButton.qml

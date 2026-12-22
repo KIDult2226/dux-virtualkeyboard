@@ -49,9 +49,13 @@ PluginComponent {
         root.imeTextInputActive = false;
         imeFocusLostTimer.stop();
         root.editingText = false;
+        root.updateTouchRetapWatcher();
         if (root.openRequested)
             root.closeKeyboard("blocked");
     }
+    onImeTextInputActiveChanged: root.updateTouchRetapWatcher()
+    onKeyboardOpenChanged: root.updateTouchRetapWatcher()
+    onOpenRequestedChanged: root.updateTouchRetapWatcher()
     onFocusedIdChanged: if (root.keyboardOpen && !root.board.closing) root.resetInput()
 
     // Every visibility decision goes through show-gate.js: automatic requests
@@ -141,6 +145,28 @@ PluginComponent {
         root.applyGate(ShowGate.retapped(root.showGate), "ime_retap");
     }
 
+    function touchRetapNeeded() {
+        return root.imeTextInputActive && !root.keyboardOpen && !root.openRequested && !root.blocked;
+    }
+
+    function updateTouchRetapWatcher() {
+        if (root.touchRetapNeeded()) {
+            if (!touchRetapWatcher.running && !touchRetapRestartTimer.running)
+                touchRetapWatcher.running = true;
+            return;
+        }
+        touchRetapRestartTimer.stop();
+        if (touchRetapWatcher.running)
+            touchRetapWatcher.running = false;
+    }
+
+    function onImeTapRetapped() {
+        if (!root.touchRetapNeeded())
+            return;
+        root.editingText = true;
+        root.applyGate(ShowGate.retapped(root.showGate), "ime_touch_retap");
+    }
+
     function clearImeTextInput(reason) {
         imeFocusLostTimer.stop();
         if (!root.imeTextInputActive)
@@ -211,6 +237,29 @@ PluginComponent {
         interval: 80
         repeat: false
         onTriggered: root.clearImeTextInput("ime_focus_out")
+    }
+
+    Process {
+        id: touchRetapWatcher
+        running: false
+        command: ["python3", "-B", PluginService.getPluginPath("virtualKeyboard") + "/touch-retap.py"]
+        stdout: SplitParser {
+            onRead: line => {
+                if (line === "tap")
+                    root.onImeTapRetapped();
+            }
+        }
+        onExited: {
+            if (root.touchRetapNeeded())
+                touchRetapRestartTimer.restart();
+        }
+    }
+
+    Timer {
+        id: touchRetapRestartTimer
+        interval: 1500
+        repeat: false
+        onTriggered: root.updateTouchRetapWatcher()
     }
 
     function dropReserve() {
@@ -339,6 +388,9 @@ PluginComponent {
 
     Component.onDestruction: {
         imeFocusLostTimer.stop();
+        touchRetapRestartTimer.stop();
+        if (touchRetapWatcher.running)
+            touchRetapWatcher.running = false;
         if (typeof DMSService.dbusUnsubscribe === "function") {
             if (root.imeFocusSubscriptionId !== "" &&
                     root.imeFocusSubscriptionId !== "pending")
