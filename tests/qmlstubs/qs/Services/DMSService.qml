@@ -6,6 +6,7 @@ QtObject {
     property var capabilities: ["virtualkeyboard", "clipboard"]
     property var requests: []
     property var copyResponder: null
+    property var dbusCallResponder: null
     property var dbusSubscriptions: []
     property int dbusSubscriptionSeq: 0
     signal connectionStateChanged
@@ -16,6 +17,7 @@ QtObject {
         isConnected = true;
         capabilities = ["virtualkeyboard", "clipboard"];
         copyResponder = null;
+        dbusCallResponder = null;
         dbusSubscriptions = [];
         dbusSubscriptionSeq = 0;
     }
@@ -43,6 +45,18 @@ QtObject {
         dbusSubscriptions = dbusSubscriptions.filter(s => s.subscriptionId !== subscriptionId);
         if (callback)
             callback({ ok: true });
+    }
+
+    function dbusCall(bus, dest, path, iface, method, args, callback) {
+        requests = requests.concat([{
+            method: "dbus.call",
+            params: { bus: bus, dest: dest, path: path, interface: iface, method: method, args: args }
+        }]);
+        let response = { ok: true, result: { values: [] } };
+        if (typeof dbusCallResponder === "function")
+            response = dbusCallResponder(bus, dest, path, iface, method, args) || response;
+        if (callback)
+            callback(response);
     }
 
     function sendRequest(method, params, callback) {

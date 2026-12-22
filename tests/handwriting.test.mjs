@@ -7,6 +7,7 @@ const handwriting = loadQmlJs("handwriting.js", [
     "strokesPayload",
     "countPoints",
     "isAvailable",
+    "parseServiceResponse",
     "missingReason",
     "backendHint"
 ]);
@@ -42,9 +43,21 @@ test("a backend is only reported when one of the known bus names exists", () => 
     assert.equal(handwriting.isAvailable(undefined), false);
 });
 
-test("the missing-backend message names the checked engines", () => {
-    assert.match(handwriting.missingReason(), /fcitx5/);
-    assert.match(handwriting.missingReason(), /wetypex/);
-    assert.match(handwriting.backendHint(), /recognizer/);
+test("D-Bus recognition responses are parsed and errors are explicit", () => {
+    const ok = handwriting.parseServiceResponse({
+        result: { values: [JSON.stringify({ text: "一", candidates: [{ text: "一", score: 0.9 }] })] }
+    });
+    assert.equal(ok.text, "一");
+    assert.equal(ok.candidates.length, 1);
+    assert.equal(handwriting.parseServiceResponse({ error: "not connected" }).error, "not connected");
+    assert.equal(handwriting.parseServiceResponse({
+        result: { values: [JSON.stringify({ error: "没有识别到文字" })] }
+    }).error, "没有识别到文字");
+    assert.match(handwriting.parseServiceResponse({ result: { values: ["not json"] } }).error, /failed/i);
+});
+
+test("the missing-backend message names the checked engine and hint stays relevant", () => {
+    assert.match(handwriting.missingReason(), /Handwriting/);
+    assert.match(handwriting.backendHint(), /Zinnia/);
     assert.ok(handwriting.KNOWN_BACKENDS.every(name => typeof name === "string" && name.includes(".")));
 });

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import qs.Common
+import qs.Services
 import qs.Widgets
 import qs.DCommon.Widgets
 import "handwriting.js" as Handwriting
@@ -34,12 +35,10 @@ StyledRect {
             status = "Draw something first.";
             return;
         }
-        if (typeof root.recognizer !== "function") {
-            status = Handwriting.missingReason();
-            return;
-        }
+        const handler = typeof root.recognizer === "function"
+            ? root.recognizer : root.serviceRecognizer;
         status = "Recognizing…";
-        root.recognizer(payload, function (result) {
+        handler(payload, function (result) {
             if (result && result.text) {
                 status = "";
                 root.clear();
@@ -48,6 +47,22 @@ StyledRect {
                 status = result && result.error ? result.error : "Recognition failed.";
             }
         });
+    }
+
+    function serviceRecognizer(payload, callback) {
+        if (typeof DMSService.dbusCall !== "function") {
+            callback({ error: Handwriting.missingReason() });
+            return;
+        }
+        DMSService.dbusCall(
+            "session",
+            "org.fcitx.Fcitx5.Handwriting",
+            "/org/fcitx/Fcitx5/Handwriting",
+            "org.fcitx.Fcitx5.Handwriting1",
+            "Recognize",
+            [JSON.stringify(payload)],
+            response => callback(Handwriting.parseServiceResponse(response))
+        );
     }
 
     visible: root.open

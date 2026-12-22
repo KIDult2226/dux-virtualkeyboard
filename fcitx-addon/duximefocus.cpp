@@ -29,11 +29,19 @@ private:
     FCITX_ADDON_DEPENDENCY_LOADER(dbus, instance_->addonManager());
 
     void handleFocusIn(InputContext *ic) {
-        if (!ic || !focused_.insert(ic).second) {
+        if (!ic) {
+            return;
+        }
+        if (!focused_.insert(ic).second) {
+            // Some X11 toolkits re-send focus-in when the user taps the same
+            // input field again without a focus-out in between.
+            emitRetapped();
             return;
         }
         if (focused_.size() == 1) {
             emitFocus(true);
+        } else {
+            emitRetapped();
         }
     }
 
@@ -46,6 +54,14 @@ private:
         }
     }
 
+    void handleCursorRectChanged(InputContext *ic) {
+        if (ic && focused_.contains(ic)) {
+            // A tap in an already focused text field moves the caret or
+            // selection and makes the client update its cursor rectangle.
+            emitRetapped();
+        }
+    }
+
     void emitFocus(bool active) {
         if (!bus_) {
             return;
@@ -53,6 +69,16 @@ private:
         auto msg = bus_->createSignal("/org/dux/ImeFocus",
                                       "org.dux.ImeFocus1", "FocusChanged");
         msg << active;
+        msg.send();
+        bus_->flush();
+    }
+
+    void emitRetapped() {
+        if (!bus_) {
+            return;
+        }
+        auto msg = bus_->createSignal("/org/dux/ImeFocus",
+                                      "org.dux.ImeFocus1", "Retapped");
         msg.send();
         bus_->flush();
     }
@@ -85,6 +111,12 @@ DuxImeFocus::DuxImeFocus(Instance *instance) : instance_(instance) {
         [this](Event &event) {
             const auto &icEvent = static_cast<InputContextEvent &>(event);
             handleFocusOut(icEvent.inputContext());
+        }));
+    watchers_.emplace_back(instance_->watchEvent(
+        EventType::InputContextCursorRectChanged, EventWatcherPhase::Default,
+        [this](Event &event) {
+            const auto &icEvent = static_cast<InputContextEvent &>(event);
+            handleCursorRectChanged(icEvent.inputContext());
         }));
 }
 

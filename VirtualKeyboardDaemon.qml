@@ -33,6 +33,7 @@ PluginComponent {
     property bool textInputGeometrySupported: false
     property bool capsProbed: false
     property string imeFocusSubscriptionId: ""
+    property string imeRetapSubscriptionId: ""
     property bool waylandTextInputActive: false
     property bool imeTextInputActive: false
     readonly property KeyboardWindow board: loader.item as KeyboardWindow
@@ -133,6 +134,13 @@ PluginComponent {
         root.applyGate(ShowGate.textInputActivated(root.showGate), reason || "ime_text_input");
     }
 
+    function onImeRetapped() {
+        if (!root.imeTextInputActive)
+            return;
+        root.editingText = true;
+        root.applyGate(ShowGate.retapped(root.showGate), "ime_retap");
+    }
+
     function clearImeTextInput(reason) {
         imeFocusLostTimer.stop();
         if (!root.imeTextInputActive)
@@ -150,20 +158,36 @@ PluginComponent {
     function ensureImeFocusSubscription() {
         if (!DMSService.isConnected || typeof DMSService.dbusSubscribe !== "function")
             return;
-        if (root.imeFocusSubscriptionId !== "")
-            return;
-        root.imeFocusSubscriptionId = "pending";
-        DMSService.dbusSubscribe("session", "org.fcitx.Fcitx5", "",
-            "org.dux.ImeFocus1", "FocusChanged", response => {
-                if (response && !response.error && response.result && response.result.subscriptionId)
-                    root.imeFocusSubscriptionId = String(response.result.subscriptionId);
-                else
-                    root.imeFocusSubscriptionId = "";
-            });
+        if (root.imeFocusSubscriptionId === "") {
+            root.imeFocusSubscriptionId = "pending";
+            DMSService.dbusSubscribe("session", "org.fcitx.Fcitx5", "",
+                "org.dux.ImeFocus1", "FocusChanged", response => {
+                    if (response && !response.error && response.result && response.result.subscriptionId)
+                        root.imeFocusSubscriptionId = String(response.result.subscriptionId);
+                    else
+                        root.imeFocusSubscriptionId = "";
+                });
+        }
+        if (root.imeRetapSubscriptionId === "") {
+            root.imeRetapSubscriptionId = "pending";
+            DMSService.dbusSubscribe("session", "org.fcitx.Fcitx5", "",
+                "org.dux.ImeFocus1", "Retapped", response => {
+                    if (response && !response.error && response.result && response.result.subscriptionId)
+                        root.imeRetapSubscriptionId = String(response.result.subscriptionId);
+                    else
+                        root.imeRetapSubscriptionId = "";
+                });
+        }
     }
 
     function handleImeDbusSignal(subscriptionId, data) {
-        if (!subscriptionId || subscriptionId !== root.imeFocusSubscriptionId)
+        if (!subscriptionId)
+            return;
+        if (subscriptionId === root.imeRetapSubscriptionId) {
+            root.onImeRetapped();
+            return;
+        }
+        if (subscriptionId !== root.imeFocusSubscriptionId)
             return;
         const body = data ? data.body : null;
         const active = Array.isArray(body) ? body[0] === true : body === true;
@@ -176,6 +200,7 @@ PluginComponent {
     function handleDmsConnectionChanged() {
         if (!DMSService.isConnected) {
             root.imeFocusSubscriptionId = "";
+            root.imeRetapSubscriptionId = "";
             return;
         }
         root.ensureImeFocusSubscription();
@@ -314,10 +339,14 @@ PluginComponent {
 
     Component.onDestruction: {
         imeFocusLostTimer.stop();
-        if (typeof DMSService.dbusUnsubscribe === "function" &&
-                root.imeFocusSubscriptionId !== "" &&
-                root.imeFocusSubscriptionId !== "pending")
-            DMSService.dbusUnsubscribe(root.imeFocusSubscriptionId);
+        if (typeof DMSService.dbusUnsubscribe === "function") {
+            if (root.imeFocusSubscriptionId !== "" &&
+                    root.imeFocusSubscriptionId !== "pending")
+                DMSService.dbusUnsubscribe(root.imeFocusSubscriptionId);
+            if (root.imeRetapSubscriptionId !== "" &&
+                    root.imeRetapSubscriptionId !== "pending")
+                DMSService.dbusUnsubscribe(root.imeRetapSubscriptionId);
+        }
         if (root.openRequested) {
             root.noteClose("destruction");
             keyboardBackend.releaseAllKeys();

@@ -60,10 +60,30 @@ function isAvailable(busNames) {
     return false;
 }
 
+function parseServiceResponse(response) {
+    if (!response || response.error)
+        return { error: response && response.error ? String(response.error) : "Handwriting service unavailable." };
+    const values = response.result && response.result.values;
+    const raw = Array.isArray(values) ? values[0] : response.result;
+    let data = null;
+    try {
+        data = typeof raw === "string" ? JSON.parse(raw) : raw;
+    } catch (e) {
+        data = null;
+    }
+    if (data && typeof data.text === "string" && data.text.length > 0) {
+        return {
+            text: data.text,
+            candidates: Array.isArray(data.candidates) ? data.candidates : []
+        };
+    }
+    return { error: data && data.error ? String(data.error) : "Recognition failed." };
+}
+
 function missingReason() {
-    return "No handwriting recognizer found. fcitx5 has no handwriting addon installed and wetypex exposes no D-Bus interface.";
+    return "Handwriting service org.fcitx.Fcitx5.Handwriting is unavailable.";
 }
 
 function backendHint() {
-    return "A recognizer plugs in through the panel's recognizer(payload, callback) hook; strokes are sent as versioned JSON.";
+    return "Draw one character, then press ✓; local Zinnia Chinese recognition is used.";
 }
