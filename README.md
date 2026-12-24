@@ -9,7 +9,7 @@
 > - Y900 magnetic keyboard reports power-only nodes when detached; `keyboard_online` distinguishes cover vs communicating keyboard. 3x HiDPI and touch hotplug/drag validated on Y900.
 > - Package `dux-plugin-virtualkeyboard-y900.20261218.r9.ge09d36d3-1` (aarch64/x86_64).
 >
-> **Branch**: `main` (`e09d36d`) · **Release**: [`desktop-2026.12.24.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.24.1) · Own Dux plugin repository.
+> **Branch**: `main` (`e09d36d`) · **Release**: [`desktop-2026.12.25.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.25.1) · Own Dux plugin repository.
 
 ---
 
