@@ -2,14 +2,14 @@
 > **Y900 / 8E (SM8750) fork modifications** — maintained by [KIDult2226](https://github.com/KIDult2226) · part of the [Y900 / TB522FU Linux porting hub](https://github.com/KIDult2226/y900-porting).
 >
 > **通用 / Universal**
-> - Tablet virtual keyboard: docked/floating modes, split numeric row, drag-to-detach, resize, manual dismiss persistence, Fcitx5 candidate bar/paging, WeTypeX Shift toggle, reduce-motion transitions.
-> - Physical keyboard detection and automatic soft-keyboard suppression without disabling manual summon.
+> - Tablet virtual keyboard: docked/floating modes, split numeric row, drag-to-detach, resize, 5 pages, manual dismiss persistence, Fcitx5 candidate bar/paging, WeTypeX Shift toggle, reduce-motion transitions, niri text-input geometry.
+> - Physical keyboard/cover detection (`keyboard_online` on newer kernels, passive-cover fallback) suppresses automatic opening without disabling manual summon; touch tap helper and Fcitx addon reopen hidden IME, wire handwriting callbacks and retap cursor focus for XWayland Fcitx5.
 >
 > **Y900 / 8E (SM8750) 专用 / specific**
 > - Y900 magnetic keyboard reports power-only nodes when detached; `keyboard_online` distinguishes cover vs communicating keyboard. 3x HiDPI and touch hotplug/drag validated on Y900.
-> - Y900 package `dux-plugin-virtualkeyboard-0.0.0.r41.g5674f038-9-aarch64`.
+> - Package `dux-plugin-virtualkeyboard-y900.20261218.r9.ge09d36d3-1` (aarch64/x86_64).
 >
-> **Branch**: `integration/desktop` · **Release**: [`y900-20261218`](https://github.com/KIDult2226/dux-virtualkeyboard/releases/tag/y900-20261218) · Own Dux plugin repository.
+> **Branch**: `main` (`e09d36d`) · **Release**: [`desktop-2026.12.23.1`](https://github.com/KIDult2226/desktop-env-forks/releases/tag/desktop-2026.12.23.1) · Own Dux plugin repository.
 
 ---
 
@@ -17,7 +17,7 @@
 
 ![Y900 分离布局虚拟键盘与 Fcitx5 候选](docs/assets/y900/overview.png)
 
-实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · niri + Dux Shell 2.0 · 3840×2560 @120Hz 3× HiDPI · 插件 `dux-plugin-virtualkeyboard-0.0.0.r41.g5674f038-9-aarch64`。
+实机：Lenovo Y900 13"（TB522FU / SM8750）· Arch Linux ARM64 · niri + Dux Shell 2.2.0 · 3840×2560 @120Hz 3× HiDPI · 插件 `dux-plugin-virtualkeyboard-y900.20261218.r9.ge09d36d3-1`。
 
 ### 一眼看懂有什么改变 / At a glance
 
