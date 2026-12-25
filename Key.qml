@@ -27,6 +27,7 @@ StyledRect {
     readonly property bool isTextKey: root.keytype === "text"
     readonly property bool isBackspace: keyData && keyData.label === "Backspace"
     readonly property bool isEnter: keyData && keyData.label === "Enter"
+    readonly property bool isSpace: root.shape === "space" || !!(keyData && keyData.label === "Space")
     readonly property bool isEmpty: root.shape === "empty" || root.keytype === "spacer"
     readonly property bool forcesShift: !root.isLetter && keyData && keyData.shift === true
 
@@ -79,6 +80,16 @@ StyledRect {
     // finger cannot immediately start a new press.
     property int suppressedTouchId: -1
     property var blockedTouchIds: []
+    // Spacebar trackpad gesture: a drag on Space walks the text caret with
+    // arrow keys instead of typing a space. The step is in key-local pixels.
+    readonly property real spaceSlideThreshold: 10
+    readonly property real spaceSlideStep: 20
+    property real spaceStartX: 0
+    property real spaceStartY: 0
+    property real spaceSlideAnchor: 0
+    property real spaceSlideAccum: 0
+    property bool spaceSliding: false
+    property string spaceSlideAxis: ""
 
     // Long-press bubble state and geometry in the keyboard panel's space.
     property bool bubbleVisible: false
@@ -419,6 +430,19 @@ StyledRect {
                 root.backend.press(root.keycode);
             return true;
         }
+        if (root.isSpace) {
+            // Hold the space commit until lift: a drag turns into arrow keys,
+            // while a plain tap still types one space.
+            root.activeTicket = root.backend.beginKey();
+            root.queuedTicket = root.activeTicket;
+            root.spaceStartX = x;
+            root.spaceStartY = y;
+            root.spaceSlideAnchor = 0;
+            root.spaceSlideAccum = 0;
+            root.spaceSliding = false;
+            root.spaceSlideAxis = "";
+            return true;
+        }
         if (root.isPageKey || root.isTextKey) {
             root.activeTicket = root.backend.beginKey();
             root.queuedTicket = root.activeTicket;
@@ -457,12 +481,55 @@ StyledRect {
             return;
         root.pointerX = x;
         root.pointerY = y;
+        if (root.isSpace) {
+            root.updateSpaceSlide(x, y);
+            return;
+        }
         if (root.bubbleVisible) {
             root.updateBubbleSelection(x, y);
             return;
         }
         if ((root.isLetter || root.hasLongPress) && !root.pointerInsideKey(x, y))
             root.cancelPointer(id);
+    }
+
+    function updateSpaceSlide(x, y) {
+        if (!root.backend)
+            return;
+        const dx = x - root.spaceStartX;
+        const dy = y - root.spaceStartY;
+        if (!root.spaceSliding) {
+            if (dx * dx + dy * dy < root.spaceSlideThreshold * root.spaceSlideThreshold)
+                return;
+            root.spaceSliding = true;
+            root.spaceSlideAxis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
+            root.spaceSlideAnchor = root.spaceSlideAxis === "x" ? root.spaceStartX : root.spaceStartY;
+            root.spaceSlideAccum = 0;
+            root.backend.haptic();
+        }
+        const position = root.spaceSlideAxis === "x" ? x : y;
+        root.spaceSlideAccum += position - root.spaceSlideAnchor;
+        root.spaceSlideAnchor = position;
+        const step = root.spaceSlideStep;
+        if (root.spaceSlideAxis === "x") {
+            while (root.spaceSlideAccum >= step) {
+                root.spaceSlideAccum -= step;
+                root.backend.tap(106); // KEY_RIGHT
+            }
+            while (root.spaceSlideAccum <= -step) {
+                root.spaceSlideAccum += step;
+                root.backend.tap(105); // KEY_LEFT
+            }
+        } else {
+            while (root.spaceSlideAccum >= step) {
+                root.spaceSlideAccum -= step;
+                root.backend.tap(108); // KEY_DOWN
+            }
+            while (root.spaceSlideAccum <= -step) {
+                root.spaceSlideAccum += step;
+                root.backend.tap(103); // KEY_UP
+            }
+        }
     }
 
     function resolveTicket(ticket, action) {
@@ -488,6 +555,8 @@ StyledRect {
         const wasShift = root.isShiftKey;
         const wasCaps = root.isCapsKey;
         const wasMod = root.isModkey;
+        const wasSpace = root.isSpace;
+        const spaceSlid = root.spaceSliding;
         const backendRef = root.backend;
         let option = null;
 
@@ -536,6 +605,13 @@ StyledRect {
         }
         if (wasCaps) {
             backendRef.toggleCaps();
+            return;
+        }
+        if (wasSpace) {
+            root.resolveTicket(ticket, function () {
+                if (!spaceSlid)
+                    backendRef.tap(code);
+            });
             return;
         }
         if (wasMod) {
@@ -598,6 +674,10 @@ StyledRect {
         root.activePointerId = -1;
         root.activeTicket = null;
         root.watchedPanel = null;
+        root.spaceSliding = false;
+        root.spaceSlideAxis = "";
+        root.spaceSlideAnchor = 0;
+        root.spaceSlideAccum = 0;
         if (stopRipple)
             ripple.stop();
         else

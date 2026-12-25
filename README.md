@@ -80,6 +80,9 @@ In split mode each thumb cluster starts with its number row — left `1 2 3 4 5`
 split. Hold a letter or number to see its symbol. Release on the key for the
 highlighted choice, slide across the bubble for alternatives (for example
 `K` offers `(`, `[` and `{`), or slide outside both areas to cancel.
+Swipe on the Space key (either split half or full width) to move the caret
+with Left/Right/Up/Down arrow keys; a plain tap still types one space, and a
+swipe never leaves a space behind.
 
 On niri each panel uses the desktop blur effect, leaving the center gap
 clear. By default the keyboard is a pure overlay with **zero** bottom

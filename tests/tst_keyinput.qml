@@ -548,16 +548,46 @@ TestCase {
         compare(summary().length, 0);
     }
 
-    function test_space_hold_press_release_and_cancel_release() {
+    function test_space_tap_and_slide_move_cursor() {
         clearRequests();
-        keySpace.beginAt(1, 20, 20);
-        compare(JSON.stringify(summary()), JSON.stringify(["57:press"]));
-        keySpace.endAt(1, 20, 20);
-        compare(JSON.stringify(summary()), JSON.stringify(["57:press", "57:release"]));
+        // A plain tap still types one space; the press is deferred so a drag
+        // can become a caret gesture without leaving a space behind.
+        tapKey(keySpace, 1);
+        compare(JSON.stringify(summary()), JSON.stringify(["57:tap"]));
+
         clearRequests();
-        keySpace.beginAt(2, 20, 20);
-        backend.cancelPendingInput();
-        compare(JSON.stringify(summary()), JSON.stringify(["57:press", "57:release"]));
+        keySpace.beginAt(2, 35, 28);
+        compare(summary().length, 0, "space is deferred until lift");
+        keySpace.updateAt(2, 43, 28);
+        compare(keySpace.spaceSliding, false, "small jitter is not a slide");
+        keySpace.updateAt(2, 60, 28);
+        compare(keySpace.spaceSliding, true);
+        compare(JSON.stringify(summary()), JSON.stringify(["106:tap"]), "right drag steps the caret right");
+        keySpace.updateAt(2, 90, 28);
+        compare(JSON.stringify(summary()), JSON.stringify(["106:tap", "106:tap"]));
+        keySpace.endAt(2, 90, 28);
+        compare(JSON.stringify(summary()), JSON.stringify(["106:tap", "106:tap"]), "slide never types a space");
+
+        clearRequests();
+        keySpace.beginAt(3, 35, 28);
+        keySpace.updateAt(3, 35, 50);
+        compare(JSON.stringify(summary()), JSON.stringify(["108:tap"]), "down drag steps the caret down");
+        keySpace.endAt(3, 35, 50);
+        compare(JSON.stringify(summary()), JSON.stringify(["108:tap"]));
+
+        clearRequests();
+        keySpace.beginAt(4, 35, 28);
+        keySpace.updateAt(4, 10, 28);
+        compare(JSON.stringify(summary()), JSON.stringify(["105:tap"]), "left drag steps the caret left");
+        keySpace.endAt(4, 10, 28);
+        compare(JSON.stringify(summary()), JSON.stringify(["105:tap"]));
+
+        clearRequests();
+        keySpace.beginAt(5, 35, 28);
+        keySpace.updateAt(5, 35, 6);
+        compare(JSON.stringify(summary()), JSON.stringify(["103:tap"]), "up drag steps the caret up");
+        keySpace.cancelAt(5);
+        compare(JSON.stringify(summary()), JSON.stringify(["103:tap"]), "cancelled slide does not add a space");
     }
     function test_clipboard_handwriting_adjust_cancel_pending_keep_caps() {
         tapKey(keyCaps);
