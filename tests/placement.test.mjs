@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { loadQmlJs } from './qmljs.mjs';
 
 const { defaults, panels, MIN_SPLIT_HEIGHT, MIN_FULL_HEIGHT } = loadQmlJs('board-geometry.js', ['defaults', 'panels', 'MIN_SPLIT_HEIGHT', 'MIN_FULL_HEIGHT']);
-const { initialFrame, outputRect, naturalOutputRect, avoidField, overlayPlan, createLift, planLift, observeLift, settleLift, releaseLift } = loadQmlJs('placement.js', ['initialFrame', 'outputRect', 'naturalOutputRect', 'avoidField', 'overlayPlan', 'createLift', 'planLift', 'observeLift', 'settleLift', 'releaseLift']);
+const { initialFrame, outputRect, naturalOutputRect, overlayPlan, createLift, planLift, observeLift, settleLift, releaseLift } = loadQmlJs('placement.js', ['initialFrame', 'outputRect', 'naturalOutputRect', 'overlayPlan', 'createLift', 'planLift', 'observeLift', 'settleLift', 'releaseLift']);
 const W = 1280, H = 853;
 const board = Object.freeze(defaults(W, H, true, false));
-const place = field => avoidField(board, true, field, W, H, MIN_SPLIT_HEIGHT);
+const place = field => overlayPlan(board, true, field, W, H, MIN_SPLIT_HEIGHT);
 
 test('a client inside an offset tile is measured in logical output coordinates', () => {
     const layout = { tile_pos_in_workspace_view: [4, 34], window_offset_in_tile: [2, 36], window_size: [634, 770] };
@@ -18,32 +18,33 @@ test('a client inside an offset tile is measured in logical output coordinates',
 });
 
 test('no guessing, and no movement above, outside, or between the panels', () => {
-    for (const field of [null, { x: 107, y: 90, w: 310, h: 49 }, { x: 12, y: 718, w: 98, h: 42 }, { x: 564, y: 598, w: 171, h: 56 }])
-        assert.equal(place(field), board);
+    for (const field of [null, { x: 107, y: 90, w: 310, h: 49 }, { x: 12, y: 718, w: 98, h: 42 }, { x: 564, y: 598, w: 171, h: 56 }]) {
+        const planned = place(field);
+        assert.equal(planned.frame, board);
+        assert.equal(planned.lift, 0);
+    }
 });
 
-test('a centered username uses the bottom slack; a bottom field lifts the window instead', () => {
-    const middle = place({ x: 202, y: 410, w: 310, h: 49 });
-    assert.equal(middle.y, 459, 'keyboard top aligns with the real field bottom');
-    assert.equal(middle.y + middle.h, H);
-    assert.equal(overlayPlan(board, true, { x: 202, y: 410, w: 310, h: 49 }, W, H, MIN_SPLIT_HEIGHT).lift, 0);
-    const field = { x: 298, y: 730, w: 310, h: 49 };
-    const planned = overlayPlan(board, true, field, W, H, MIN_SPLIT_HEIGHT);
+test('the keyboard never moves or changes its split gap; only the window lifts', () => {
+    const field = { x: 202, y: 410, w: 310, h: 49 };
+    const planned = place(field);
+    assert.equal(planned.frame, board, 'keyboard frame stays exactly as placed');
+    assert.equal(planned.lift, Math.ceil(field.y + field.h - board.y));
+    const bottomField = { x: 298, y: 730, w: 310, h: 49 };
+    const bottom = place(bottomField);
+    assert.equal(bottom.frame, board);
+    assert.equal(bottom.lift, Math.ceil(bottomField.y + bottomField.h - board.y));
+});
+
+test('a small incursion in the split gap region lifts the window without moving the panels', () => {
+    const field = { x: 512, y: 658, w: 292, h: 48 };
+    const planned = place(field);
     assert.equal(planned.frame, board);
     assert.equal(planned.lift, Math.ceil(field.y + field.h - board.y));
-    assert.equal(planned.frame.w, board.w);
-    assert.equal(planned.frame.h, board.h);
-    assert.equal(place(null), board);
-});
-
-test('a small incursion in the gap moves one inner edge, not the entire keyboard', () => {
-    const current = place({ x: 512, y: 658, w: 292, h: 48 });
-    const [l, r] = panels(current, true);
-    assert.equal(current.h, board.h);
-    assert.equal(current.y, board.y);
-    assert.equal(l.x, panels(board, true)[0].x);
-    assert.equal(r.x, 804);
-    assert.equal(l.w, r.w);
+    const [l, r] = panels(planned.frame, true);
+    const [baseLeft, baseRight] = panels(board, true);
+    assert.deepEqual(l, baseLeft);
+    assert.deepEqual(r, baseRight);
 });
 
 test('overlay never jumps above a bottom field; it lifts the window minimally instead', () => {
@@ -53,9 +54,10 @@ test('overlay never jumps above a bottom field; it lifts the window minimally in
         assert.equal(top.frame, frame, 'top field does not move the keyboard');
         assert.equal(top.lift, 0, 'top field does not move the window');
 
-        const middle = overlayPlan(frame, false, { x: w / 2 - 100, y: h / 2 - 12, w: 200, h: 44 }, w, h, MIN_FULL_HEIGHT);
-        assert.equal(middle.lift, 0, 'bottom slack keeps the window still');
-        assert.ok(middle.frame.y >= h / 2 + 32 || middle.frame.y + middle.frame.h <= h / 2 - 12 + 8);
+        const middleField = { x: w / 2 - 100, y: h / 2 - 12, w: 200, h: 44 };
+        const middle = overlayPlan(frame, false, middleField, w, h, MIN_FULL_HEIGHT);
+        assert.equal(middle.frame, frame, 'keyboard stays at its saved frame');
+        assert.equal(middle.lift, Math.max(0, Math.ceil(middleField.y + middleField.h - frame.y)));
         assert.ok(middle.frame.y >= 0 && middle.frame.y + middle.frame.h <= h);
         assert.ok(middle.frame.h >= MIN_FULL_HEIGHT);
         assert.equal(middle.frame.w, frame.w);
@@ -84,13 +86,11 @@ test('touching edges or a 1-8px gap never moves the window or keyboard for margi
     assert.equal(overlap(board, true, { x: left.x - 310, y: board.y + 10, w: 310, h: 49 }), 0);
 });
 
-test('real 1px incursion uses bottom slack first, otherwise lifts by exactly 1px', () => {
-    // A bottom-resting board first uses its remaining bottom slack.
+test('a real 1px incursion lifts the window by exactly 1px without moving the board', () => {
     const bottomField = { x: 298, y: board.y - 48, w: 310, h: 49 };
     const fitted = overlayPlan(board, true, bottomField, W, H, MIN_SPLIT_HEIGHT);
-    assert.equal(fitted.lift, 0, 'bottom slack avoids moving the window');
-    assert.equal(fitted.frame.y, bottomField.y + bottomField.h);
-    assert.ok(fitted.frame.y + fitted.frame.h <= H);
+    assert.equal(fitted.frame, board, 'keyboard never moves down into bottom slack');
+    assert.equal(fitted.lift, 1, 'window lifts by the real 1px overlap');
 
     // A board without bottom slack lifts the window by the real intersection.
     const raised = { ...board, y: 260, h: 377 };
@@ -122,7 +122,7 @@ test('fixed and floating position profiles both use zero-reserve overlay avoidan
     }
 });
 
-test('unknown or manually placed boards stay put; a bottom board uses the split gap', () => {
+test('unknown or manually placed boards stay put; a field in the gap needs no lift', () => {
     assert.deepEqual(overlayPlan(board, true, null, W, H, MIN_SPLIT_HEIGHT), { frame: board, lift: 0 });
     const raised = { ...board, y: 200, h: 377 };
     const field = { x: 298, y: 500, w: 310, h: 49 };
@@ -135,15 +135,13 @@ test('unknown or manually placed boards stay put; a bottom board uses the split 
     assert.equal(inGap.frame, board, 'the selected split gap is not touched');
     assert.equal(inGap.lift, 0);
 
-    // A small incursion into one panel widens the gap only; window untouched.
-    const edge = overlayPlan(board, true, { x: 512, y: 658, w: 292, h: 48 }, W, H, MIN_SPLIT_HEIGHT);
-    assert.equal(edge.lift, 0);
-    assert.notEqual(edge.frame, board);
-    assert.equal(edge.frame.y, board.y);
-    assert.equal(edge.frame.h, board.h);
-    const [left, right] = panels(edge.frame, true);
-    assert.equal(left.x, panels(board, true)[0].x);
-    assert.equal(right.x, 804);
+    // An incursion into one panel lifts the window but leaves both panels and
+    // the split gap exactly where the user placed them.
+    const edgeField = { x: 512, y: 658, w: 292, h: 48 };
+    const edge = overlayPlan(board, true, edgeField, W, H, MIN_SPLIT_HEIGHT);
+    assert.equal(edge.frame, board);
+    assert.equal(edge.lift, Math.ceil(edgeField.y + edgeField.h - board.y));
+    assert.deepEqual(panels(edge.frame, true), panels(board, true));
 });
 
 test('an intersecting same-input popup joins minimal lift and is capped for field visibility', () => {
@@ -211,16 +209,12 @@ test('a bottom field does not relocate the whole board sideways', () => {
     assert.equal(planned.lift, Math.ceil(field.y + field.h - 449));
 });
 
-test('a shallow overlap fits below a centered field without moving the window', () => {
+test('a shallow overlap never shrinks the board or moves it below the field', () => {
     const frame = { c: 640, y: 464, w: 373, h: 377, g: 218 };
     const field = { x: 202, y: 433, w: 310, h: 49 };
-    const fitted = avoidField(frame, true, field, W, H, MIN_SPLIT_HEIGHT);
-    assert.equal(fitted.y, field.y + field.h);
-    assert.equal(fitted.y + fitted.h, H);
-    assert.ok(fitted.h >= MIN_SPLIT_HEIGHT);
-    assert.equal(fitted.w, frame.w);
-    assert.equal(fitted.g, frame.g);
-    assert.equal(overlayPlan(frame, true, field, W, H, MIN_SPLIT_HEIGHT).lift, 0);
+    const planned = overlayPlan(frame, true, field, W, H, MIN_SPLIT_HEIGHT);
+    assert.equal(planned.frame, frame);
+    assert.equal(planned.lift, Math.ceil(field.y + field.h - frame.y));
 });
 
 test('overlap respects the split gap and existing dock reservation', () => {

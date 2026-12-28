@@ -3,6 +3,7 @@
 >
 > **通用 / Universal**
 > - Tablet virtual keyboard: docked/floating modes, split numeric row, drag-to-detach, resize, 5 pages, manual dismiss persistence, Fcitx5 candidate bar/paging, WeTypeX Shift toggle, reduce-motion transitions, niri text-input geometry.
+> - Full-width handwriting and WowType voice input (mic button + live voice strip over `org.wowtype.Input`), with handwriting/keys/clipboard sharing the full keyboard area in both full and split layouts.
 > - Physical keyboard/cover detection (`keyboard_online` on newer kernels, passive-cover fallback) suppresses automatic opening without disabling manual summon; touch tap helper and Fcitx addon reopen hidden IME, wire handwriting callbacks and retap cursor focus for XWayland Fcitx5.
 >
 > **Y900 / 8E (SM8750) 专用 / specific**
@@ -73,7 +74,9 @@ keys put the glyph on the clipboard and send the paste chord.
 
 The clipboard button replaces the keys with clipboard history without
 moving the toolbar, resizing the editor or opening another window. Tap it
-again to go back. Handwriting needs a separate recognizer.
+again to go back. Handwriting needs a separate recognizer; its drawing area
+fills the whole keyboard area across both panels and the split gap, and its
+canvas expands with that area instead of staying a thin strip.
 
 In split mode each thumb cluster starts with its number row — left `1 2 3 4 5`
 (`! @ # $ %`), right `6 7 8 9 0` (`^ & * ( )`) — exactly like Gboard's tablet
@@ -89,12 +92,12 @@ clear. By default the keyboard is a pure overlay with **zero** bottom
 reservation in both position modes (fixed at the bottom and floating): a
 field near the top (including a browser address bar), an unobstructed field,
 a field touching the keyboard top or only 1–8 px above it, and the chosen
-split gap never move or resize the application. With known field coordinates,
-a keyboard resting at the bottom first uses the remaining bottom space below
-the field (and widens the split gap around a small incursion); if it still
-really intersects, the focused window is lifted visually by only the
-intersecting amount so the field bottom meets the keyboard top (including the
-candidate bar below it). That temporary lift is absolute (never accumulated),
+split gap never move or resize the keyboard or application. The keyboard
+itself never moves, resizes, or changes its split gap to avoid a field; with
+known field coordinates, when the field really intersects a panel (or the
+candidate bar), the focused window is lifted visually by only the intersecting
+amount so the field bottom meets the keyboard top (including the candidate bar
+below it). That temporary lift is absolute (never accumulated),
 leaves the window size, columns and adjacent windows unchanged, does not
 resize or reflow the app, and never changes focus. It requires niri's
 `window_lift` capability (`SetWindowLift`); with an unknown field or an older
@@ -124,7 +127,7 @@ Two backends exist, picked at load time from the shell's capabilities:
 
 With neither available the plugin still loads, but the startup check tells you
 which piece is missing. Every keyboard surface (overlay, docked, clipboard,
-handwriting, adjust and drag) deliberately requests `WlrKeyboardFocus.None`
+handwriting, voice, adjust and drag) deliberately requests `WlrKeyboardFocus.None`
 and has no focusable subpage controls: the injected keys and pointer actions
 have to reach the focused application, not the surface that generated them.
 Opening/closing the clipboard page, entering adjust mode, dragging the board
@@ -289,7 +292,15 @@ When the shell's IME service is available, the candidate bar adds:
 | keyboard / columns icon | full QWERTY ↔ split thumb layout |
 | `?123` / `#+=` / `ABC` | numeric and symbol pages, reachable from both layouts |
 | IME label | cycle input methods (via fcitx's own switch hotkey) |
+| mic icon | start/cancel WowType voice input; while active a full-width strip shows listening/recognizing/done/error, level bars, backend (NPU/CPU), stop and cancel |
 | paste icon | open or close clipboard history |
+| draw icon | open or close the full-width handwriting area |
+
+The voice control talks to `org.wowtype.Input` on the session bus
+(`/org/wowtype/Input`, `org.wowtype.Input1`, methods `VoiceStart`, `VoiceStop`,
+`VoiceCancel`, `VoiceStatus`). On systems without that service the strip
+reports the unavailable/connection error and offers cancel/close; the mic
+button itself stays available so the keyboard matches builds with WowType.
 
 ## Layouts
 

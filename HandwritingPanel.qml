@@ -79,8 +79,16 @@ StyledRect {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: Theme.spacingS
-        height: 100
+        anchors.bottom: controls.top
+        anchors.topMargin: Theme.spacingS
+        anchors.leftMargin: Theme.spacingS
+        anchors.rightMargin: Theme.spacingS
+        anchors.bottomMargin: Theme.spacingS
+        clip: true
+
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
 
         onPaint: {
             const ctx = getContext("2d");
@@ -127,11 +135,15 @@ StyledRect {
     }
 
     RowLayout {
-        anchors.top: canvas.bottom
+        id: controls
+
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: Theme.spacingS
+        anchors.leftMargin: Theme.spacingS
+        anchors.rightMargin: Theme.spacingS
+        anchors.bottomMargin: Theme.spacingS
+        height: 34
         spacing: Theme.spacingS
 
         StyledText {

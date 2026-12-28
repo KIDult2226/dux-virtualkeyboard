@@ -239,6 +239,8 @@ PanelWindow {
         root.cancelInteraction();
         root.backend.clipboardOpen = false;
         root.backend.handwritingOpen = false;
+        if (root.backend.voiceOpen)
+            root.backend.cancelVoice();
         clipboard.clearHistoryView();
     }
 
@@ -300,6 +302,8 @@ PanelWindow {
                 root.reserveDropRequested();
             root.backend.clipboardOpen = false;
             root.backend.handwritingOpen = false;
+            if (root.backend.voiceOpen)
+                root.backend.cancelVoice();
             root.draft = root.preferred;
         } else {
             root.draft = null;
@@ -340,6 +344,20 @@ PanelWindow {
             width: root.split ? root.frame.w : 0
             height: root.split ? root.frame.h : 0
             radius: root.split ? Theme.cornerRadius : 0
+        }
+        Region {
+            x: root.left + root.inset
+            y: root.panelY + root.gridTop
+            width: root.backend.handwritingOpen ? root.span - 2 * root.inset : 0
+            height: root.backend.handwritingOpen ? root.gridHeight : 0
+            radius: Theme.cornerRadius
+        }
+        Region {
+            x: root.left + root.inset
+            y: root.panelY + root.gridTop - 54
+            width: root.backend.voiceOpen ? root.span - 2 * root.inset : 0
+            height: root.backend.voiceOpen ? 48 : 0
+            radius: Theme.cornerRadiusS
         }
     }
     BackgroundEffect.blurRegion: root.blurActive ? panels : null
@@ -392,6 +410,31 @@ PanelWindow {
                 enabled: !root.reduceMotion
                 NumberAnimation { duration: 125; easing.type: Easing.OutCubic }
             }
+        }
+
+        Loader {
+            id: handwritingPanelLoader
+            active: root.backend.handwritingOpen
+            x: root.left + root.inset
+            y: root.panelY + root.gridTop
+            width: root.span - 2 * root.inset
+            height: root.gridHeight
+            enabled: root.backend.handwritingOpen && !root.adjusting && !root.closing
+            sourceComponent: HandwritingPanel {
+                backend: root.backend
+                onTextRecognized: text => root.backend.commitText(text)
+            }
+        }
+
+        VoicePanel {
+            id: voicePanel
+            x: root.left + root.inset
+            y: root.panelY + root.gridTop - height - 6
+            width: root.span - 2 * root.inset
+            height: 48
+            backend: root.backend
+            visible: root.backend.voiceOpen
+            enabled: root.backend.voiceOpen && !root.adjusting && !root.closing
         }
 
         Loader {

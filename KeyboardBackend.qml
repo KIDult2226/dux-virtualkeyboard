@@ -55,6 +55,16 @@ Item {
     // Handwriting strip (draw + optional recognizer hook).
     property bool handwritingOpen: false
 
+    // --- WowType NPU voice input (D-Bus org.wowtype.Input) ---
+    property bool voiceOpen: false
+    // 0 idle, 1 listening, 2 recognizing, 3 done, 4 error
+    property int voicePhase: 0
+    property int voiceLevel: 0
+    property string voiceText: ""
+    property string voiceError: ""
+    property string voiceBackend: ""
+    property int voiceModel: 0
+
     property bool hapticsEnabled: true
     property int hapticsStrength: 50
     // Real intermediate frames unless the user asks for reduced motion.
@@ -358,6 +368,15 @@ Item {
     // Focus loss, lock, hide/destroy: drop everything including Caps Lock and
     // any queued native keystrokes that have not been sent yet.
     function releaseAllKeys() {
+        if (root.voiceOpen || root.voicePhase !== 0) {
+            root.wowtypeVoiceCall("VoiceCancel");
+            root.voiceOpen = false;
+            root.voicePhase = 0;
+            root.voiceLevel = 0;
+            root.voiceText = "";
+            root.voiceError = "";
+            voiceAutoCloseTimer.stop();
+        }
         if (root.backendKind === Backend.YDOTOOL)
             ydotool.dropPending();
         root.inputQueue.cancelAll();
@@ -431,6 +450,108 @@ Item {
         root.page = Pages.normalizePage(value);
     }
 
+    // --- WowType voice control (D-Bus over the shell's dbus bridge) ----------
+
+    function wowtypeVoiceCall(method, callback) {
+        if (typeof DMSService === "undefined" || !DMSService.isConnected) {
+            if (callback)
+                callback(null, "桌面服务未连接");
+            return;
+        }
+        DMSService.dbusCall("session", "org.wowtype.Input", "/org/wowtype/Input",
+                            "org.wowtype.Input1", method, [], function (response) {
+            if (!response || response.error) {
+                if (callback)
+                    callback(null, response && response.error ? response.error : "语音服务不可用");
+                return;
+            }
+            const raw = response.result && response.result.values ? response.result.values[0] : null;
+            let data = null;
+            if (typeof raw === "string") {
+                try {
+                    data = JSON.parse(raw);
+                } catch (e) {
+                    data = null;
+                }
+            } else if (raw && typeof raw === "object") {
+                data = raw;
+            }
+            if (data)
+                root.applyVoiceState(data);
+            if (callback)
+                callback(data, "");
+        });
+    }
+
+    function applyVoiceState(data) {
+        if (!data)
+            return;
+        const previous = root.voicePhase;
+        const phase = Number(data.phase) || 0;
+        root.voicePhase = phase;
+        root.voiceLevel = Math.max(0, Math.min(100, Number(data.level) || 0));
+        root.voiceText = String(data.text !== undefined && data.text !== null ? data.text : "");
+        root.voiceError = String(data.error !== undefined && data.error !== null ? data.error : "");
+        root.voiceBackend = String(data.backend !== undefined && data.backend !== null ? data.backend : "");
+        root.voiceModel = Number(data.model) || 0;
+        if (phase === 0 && root.voiceOpen && previous !== 0) {
+            root.closeVoicePanel();
+            return;
+        }
+        if (phase === 3) {
+            if (previous !== 3)
+                voiceAutoCloseTimer.restart();
+        } else {
+            voiceAutoCloseTimer.stop();
+        }
+    }
+
+    function startVoice() {
+        if (root.voicePhase === 1 || root.voicePhase === 2)
+            return;
+        root.clipboardOpen = false;
+        root.handwritingOpen = false;
+        root.voiceOpen = true;
+        root.voicePhase = 1;
+        root.voiceLevel = 0;
+        root.voiceText = "";
+        root.voiceError = "";
+        root.haptic();
+        root.wowtypeVoiceCall("VoiceStart", function (data, error) {
+            if (error) {
+                root.voicePhase = 4;
+                root.voiceError = String(error);
+            }
+        });
+    }
+
+    function stopVoice() {
+        if (root.voicePhase !== 1 && root.voicePhase !== 2)
+            return;
+        root.voicePhase = 2;
+        root.voiceLevel = 0;
+        root.wowtypeVoiceCall("VoiceStop");
+    }
+
+    function cancelVoice() {
+        root.wowtypeVoiceCall("VoiceCancel");
+        root.closeVoicePanel();
+    }
+
+    function closeVoicePanel() {
+        root.voiceOpen = false;
+        root.voicePhase = 0;
+        root.voiceLevel = 0;
+        root.voiceText = "";
+        root.voiceError = "";
+        voiceAutoCloseTimer.stop();
+    }
+
+    function refreshVoice() {
+        if (root.voiceOpen)
+            root.wowtypeVoiceCall("VoiceStatus");
+    }
+
     function cyclePage() {
         root.page = Pages.nextPage(root.page);
     }
@@ -467,11 +588,15 @@ Item {
     onClipboardOpenChanged: {
         if (root.clipboardOpen && root.handwritingOpen)
             root.handwritingOpen = false;
+        if (root.clipboardOpen && root.voiceOpen)
+            root.cancelVoice();
         root.cancelPendingInput();
     }
     onHandwritingOpenChanged: {
         if (root.handwritingOpen && root.clipboardOpen)
             root.clipboardOpen = false;
+        if (root.handwritingOpen && root.voiceOpen)
+            root.cancelVoice();
         root.cancelPendingInput();
     }
     onAdjustModeChanged: root.cancelPendingInput()
@@ -511,6 +636,26 @@ Item {
         interval: 300
         repeat: false
         onTriggered: root.shiftTapWindowOpen = false
+    }
+
+    Timer {
+        id: voicePollTimer
+
+        interval: 100
+        repeat: true
+        running: root.voiceOpen && root.voicePhase <= 2
+        onTriggered: root.refreshVoice()
+    }
+
+    Timer {
+        id: voiceAutoCloseTimer
+
+        interval: 1200
+        repeat: false
+        onTriggered: {
+            if (root.voiceOpen && root.voicePhase === 3)
+                root.closeVoicePanel();
+        }
     }
 
     Connections {

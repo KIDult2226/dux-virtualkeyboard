@@ -51,6 +51,7 @@ Rectangle {
         x: root.inset
         y: root.gridTop - height - 6
         width: parent.width - 2 * x
+        visible: !root.backend.voiceOpen
         backend: root.backend
         pinned: root.floating
         side: root.side
@@ -61,8 +62,7 @@ Rectangle {
     Item {
         id: keys
 
-        readonly property bool writing: root.backend.handwritingOpen && root.side !== "left"
-        readonly property bool typing: !root.backend.clipboardOpen && !keys.writing
+        readonly property bool typing: !root.backend.clipboardOpen && !root.backend.handwritingOpen
         x: root.inset
         y: root.gridTop + (1 - opacity) * 8
         width: parent.width - 2 * x
@@ -78,18 +78,6 @@ Rectangle {
             anchors.fill: parent
             backend: root.backend
             side: root.side
-        }
-    }
-
-    Loader {
-        active: keys.writing
-        x: root.inset
-        y: root.gridTop
-        width: keys.width
-        height: root.gridHeight
-        sourceComponent: HandwritingPanel {
-            backend: root.backend
-            onTextRecognized: text => root.backend.commitText(text)
         }
     }
 }

@@ -337,6 +337,24 @@ StyledRect {
             visible: root.showRightGroup
             Layout.alignment: Qt.AlignVCenter
             buttonSize: root.toolButtonSize
+            iconName: "mic"
+            iconSize: root.toolIconSize
+            iconColor: root.backend && root.backend.voiceOpen ? Theme.primary : Theme.onSurfaceVariant
+            tooltipText: "语音输入"
+            onClicked: {
+                if (!root.backend)
+                    return;
+                if (root.backend.voiceOpen)
+                    root.backend.cancelVoice();
+                else
+                    root.backend.startVoice();
+            }
+        }
+
+        DActionButton {
+            visible: root.showRightGroup
+            Layout.alignment: Qt.AlignVCenter
+            buttonSize: root.toolButtonSize
             iconName: "content_paste"
             iconSize: root.toolIconSize
             iconColor: root.backend && root.backend.clipboardOpen ? Theme.primary : Theme.onSurfaceVariant

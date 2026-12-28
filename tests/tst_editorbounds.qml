@@ -503,14 +503,17 @@ TestCase {
             compare(editor.plannedFrame, editor.board);
         }
 
-        // One real pixel of overlap uses the remaining bottom slack instead.
+        // One real pixel of overlap lifts the window 1px; the keyboard frame
+        // never moves down into bottom slack.
         clearRequests();
         editor.update({ x: 298, y: 382, w: 310, h: 49 });
         wait(20);
-        compare(lifts().length, 0, "bottom slack handles a 1px overlap");
-        compare(editor.plannedFrame.y, 465);
+        const onePixel = lifts();
+        compare(onePixel.length, 1, "1px overlap lifts the window");
+        compare(onePixel[0].lift, 1);
+        compare(editor.plannedFrame, editor.board, "keyboard frame stays fixed");
 
-        // A raised board has no slack, so a 1px overlap lifts the window 1px.
+        // A raised board lifts the window by the real 1px intersection.
         testCase.board = { c: 640, y: 200, w: 373, h: 377, g: 218 };
         wait(20);
         clearRequests();
@@ -519,6 +522,7 @@ TestCase {
         const sent = lifts();
         compare(sent.length, 1);
         compare(sent[0].lift, 1);
+        compare(editor.plannedFrame, editor.board);
     }
 
     function test_geometry_source_and_helper_priority_clear_safely() {

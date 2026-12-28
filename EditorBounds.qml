@@ -12,10 +12,10 @@ import "text-input-geometry.js" as TextInputGeometry
 
 // The visible keyboard never owns the work area in regular overlay mode,
 // whether its position profile is floating or fixed at the bottom. Only an
-// explicit dedicated-area session (reserved=true) owns a bottom edge. In
-// overlay mode a known field first lets a bottom keyboard use the remaining
-// bottom slack; only a real residual intersection lifts the focused window by
-// the minimum needed amount. Unknown coordinates leave everything untouched.
+// explicit dedicated-area session (reserved=true) owns a bottom edge. The
+// keyboard itself never moves or resizes to avoid a field: only the focused
+// application window is lifted vertically by the real intersection. Unknown
+// coordinates leave everything untouched.
 Item {
     id: root
 
@@ -108,15 +108,9 @@ Item {
     readonly property var overlayPlan: root.reserved ? null : Placement.overlayPlan(
         root.board, root.split, root.bounds, root.outputWidth, root.outputHeight, root.minimumHeight,
         root.popupBounds, root.topReservation, root.popupFieldCap)
-    readonly property var plannedFrame: {
-        if (!root.tracking)
-            return root.board;
-        if (root.reserved) {
-            return root.constrained ? Placement.avoidField(root.board, root.split, root.obstruction,
-                                                           root.outputWidth, root.outputHeight, root.minimumHeight) : root.board;
-        }
-        return root.overlayPlan ? root.overlayPlan.frame : root.board;
-    }
+    // The keyboard never changes its own frame (full or split): avoidance
+    // only lifts the focused application window vertically.
+    readonly property var plannedFrame: root.board
     readonly property real observedLift: {
         const value = Number(root.client?.layout?.lift_y);
         return isFinite(value) && value > 0 ? value : 0;

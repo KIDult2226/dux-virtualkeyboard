@@ -91,64 +91,14 @@ function restoreAdjustment(move, win) {
     };
 }
 
-// A board resting at the bottom may move down into the unused space below
-// the field, or widen the split gap around it. It never jumps above the field:
-// when the field is too low, the application window is lifted instead.
-// Never save these temporary changes as a profile.
-function avoidField(frame, split, field, width, height, minimumHeight, allowSide) {
-    if (!field)
-        return frame;
-    const top = Math.floor(field.y);
-    const bottom = Math.ceil(field.y + field.h);
-    const left = Math.floor(field.x);
-    const right = Math.ceil(field.x + field.w);
-    const half = split ? frame.w + frame.g / 2 : frame.w / 2;
-    if (top >= frame.y + frame.h || bottom <= frame.y ||
-            left >= frame.c + half || right <= frame.c - half ||
-            (split && left >= frame.c - frame.g / 2 && right <= frame.c + frame.g / 2))
-        return frame;
-
-    let best = frame;
-    let distance = Infinity;
-    // Cost is the largest displacement of any panel edge. Unnecessary
-    // changes in key size get a penalty, especially mid-composition.
-    function consider(c, y, h, g) {
-        const cost = Math.abs(c - frame.c) + Math.abs(g - frame.g) / 2 +
-                     Math.max(Math.abs(y - frame.y), Math.abs(y + h - frame.y - frame.h)) + frame.h - h;
-        if (cost < distance) {
-            best = { c: c, y: y, w: frame.w, h: h, g: g };
-            distance = cost;
-        }
-    }
-    const below = Math.min(frame.h, height - bottom);
-    if (below >= minimumHeight)
-        consider(frame.c, bottom, below, frame.g);
-    if (split && left >= frame.w && right <= width - frame.w) {
-        const innerLeft = Math.min(frame.c - frame.g / 2, left);
-        const innerRight = Math.max(frame.c + frame.g / 2, right);
-        consider((innerLeft + innerRight) / 2, frame.y, frame.h, innerRight - innerLeft);
-    }
-    if (allowSide !== false && left >= 2 * half)
-        consider(left - half, frame.y, frame.h, frame.g);
-    if (allowSide !== false && right + 2 * half <= width)
-        consider(right + half, frame.y, frame.h, frame.g);
-    return best;
-}
-
-
-// Default overlay behaviour: a known field first lets a bottom-resting board
-// use the remaining bottom space (and split gap). Only a residual overlap is
-// answered by lifting the current application window by that minimal amount.
-// A manually placed board is left where the user put it.
-var OVERLAY_BOTTOM_SLACK = 24;
-
+// Overlay avoidance never moves or resizes the keyboard itself. The board
+// keeps its saved/preferred frame in both full and split layouts; only the
+// focused application window is lifted vertically by the real overlap.
+// The width/height/minimumHeight parameters remain for API compatibility.
 function overlayPlan(preferred, split, field, width, height, minimumHeight, popup, topEdge, fieldCap) {
     if (!preferred || !field)
         return { frame: preferred, lift: 0 };
-    const bottom = preferred.y + preferred.h >= height - OVERLAY_BOTTOM_SLACK;
-    // Overlay avoidance only uses vertical bottom slack and the split gap; it
-    // never relocates the whole board sideways or above the field.
-    const frame = bottom ? avoidField(preferred, split, field, width, height, minimumHeight, false) : preferred;
+    const frame = preferred;
     const fieldLift = overlap(frame, split, field);
     let lift = fieldLift;
     if (popup) {
