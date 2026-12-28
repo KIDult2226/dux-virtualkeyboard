@@ -411,14 +411,12 @@ PluginComponent {
     }
 
     function finishClose() {
-        // Clear trust before LazyLoader detaches the item; connection close
-        // also clears it if this request is lost.
+        // Release trusted input and geometry before hiding; the window itself
+        // stays loaded after its first use so reopening does not rebuild the
+        // entire key grid and layer surface on the focus-change path.
         root.board?.clearTrustedInput();
         root.openRequested = false;
         root.dedicatedSession = false;
-        // LazyLoader detaches synchronously and deletes the item later. A
-        // new edit must never remap a proxy with a retiring wl_surface.
-        loader.active = false;
         ShowGate.closed(root.showGate);
         PluginService.setGlobalVar(root.pluginId, "open", false);
         root.setImeActive(false);
