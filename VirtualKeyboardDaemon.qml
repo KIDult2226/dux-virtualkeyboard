@@ -384,6 +384,9 @@ PluginComponent {
         root.probeKeyBackend();
         root.probeCapabilities();
         root.ensureImeFocusSubscription();
+        // Build the key surface once up front while hidden so the first text
+        // focus does not pay the whole QML tree construction on the open path.
+        loader.active = true;
     }
 
     Component.onDestruction: {
