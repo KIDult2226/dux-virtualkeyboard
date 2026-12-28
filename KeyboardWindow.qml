@@ -73,10 +73,23 @@ PanelWindow {
     readonly property real screenHeight: root.screen ? root.screen.height : Screen.height
     readonly property int surfacePad: 8
     readonly property real revealDrop: Math.min(80, root.frame.h)
-    readonly property real surfaceX: Math.max(0, Math.floor(root.left - root.surfacePad))
-    readonly property real surfaceY: Math.max(0, Math.floor(Math.min(root.homeY, root.frame.y) - root.surfacePad))
-    readonly property real surfaceWidth: Math.max(1, Math.min(root.screenWidth, Math.ceil(root.left + root.span + root.surfacePad)) - root.surfaceX)
-    readonly property real surfaceHeight: Math.max(1, Math.min(root.screenHeight, Math.ceil(Math.max(root.homeY, root.frame.y) + root.frame.h + root.revealDrop + root.surfacePad)) - root.surfaceY)
+    readonly property real compactSurfaceX: Math.max(0, Math.floor(root.left - root.surfacePad))
+    readonly property real compactSurfaceY: Math.max(0, Math.floor(Math.min(root.homeY, root.frame.y) - root.surfacePad))
+    readonly property real compactSurfaceWidth: Math.max(1, Math.min(root.screenWidth, Math.ceil(root.left + root.span + root.surfacePad)) - root.compactSurfaceX)
+    readonly property real compactSurfaceHeight: Math.max(1, Math.min(root.screenHeight, Math.ceil(Math.max(root.homeY, root.frame.y) + root.frame.h + root.revealDrop + root.surfacePad)) - root.compactSurfaceY)
+    // A moving layer surface changes the surface-local origin of the next
+    // pointer event before the compositor has applied our new margins. Mapping
+    // that event with the live compact origin feeds the drag back into itself
+    // and sends the keyboard to the screen edge. Keep the surface fixed at
+    // (0, 0) over the output for the short time a drag or adjust gesture needs
+    // to move it, so touch coordinates stay output coordinates.
+    readonly property bool expandedSurface: root.dragging || root.adjusting
+    property bool surfaceSettled: true
+    property int surfaceSettleFrames: 0
+    readonly property real surfaceX: root.expandedSurface ? 0 : root.compactSurfaceX
+    readonly property real surfaceY: root.expandedSurface ? 0 : root.compactSurfaceY
+    readonly property real surfaceWidth: root.expandedSurface ? root.screenWidth : root.compactSurfaceWidth
+    readonly property real surfaceHeight: root.expandedSurface ? root.screenHeight : root.compactSurfaceHeight
     readonly property string profile: "board_" + (screenWidth >= screenHeight ? "landscape" : "portrait") + "_" +
                                       (split ? "split" : "full") + (floating ? "_float" : "_dock")
     readonly property var recommended: Board.defaults(screenWidth, screenHeight, split, floating)
@@ -167,6 +180,13 @@ PanelWindow {
         function onFrameSwapped() {
             if (root.keyboardVisible && !root.closing)
                 root.layerReady = true;
+            if (root.expandedSurface && !root.surfaceSettled) {
+                root.surfaceSettleFrames += 1;
+                if (root.surfaceSettleFrames >= 3)
+                    root.surfaceSettled = true;
+                else if (root.contentItem)
+                    root.contentItem.Window.window?.update();
+            }
         }
     }
 
@@ -276,6 +296,18 @@ PanelWindow {
         return Qt.point(point.x + root.surfaceX, point.y + root.surfaceY);
     }
 
+    onExpandedSurfaceChanged: {
+        if (root.expandedSurface) {
+            root.surfaceSettled = false;
+            root.surfaceSettleFrames = 0;
+            if (root.contentItem)
+                root.contentItem.Window.window?.update();
+        } else {
+            root.surfaceSettled = true;
+            root.surfaceSettleFrames = 0;
+        }
+    }
+
     function beginDrag(index, origin) {
         if (root.dragging || root.adjusting || root.closing)
             return;
@@ -288,7 +320,7 @@ PanelWindow {
     }
 
     function moveDrag(index, position) {
-        if (root.owner !== index)
+        if (root.owner !== index || !root.surfaceSettled)
             return;
         const dx = position.x - root.pressPoint.x;
         const dy = position.y - root.pressPoint.y;
@@ -463,6 +495,7 @@ PanelWindow {
         Loader {
             anchors.fill: parent
             active: root.adjusting
+            enabled: root.surfaceSettled
             sourceComponent: SplitAdjustOverlay {
                 frame: root.frame
                 split: root.split

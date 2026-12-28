@@ -48,3 +48,14 @@ test("keyboard layer surface is sized to the keyboard bounds instead of the outp
     assert.match(keyboardWindow, /function screenPoint\(point\)/);
     assert.doesNotMatch(keyboardWindow, /anchors \{ top: true; bottom: true; left: true; right: true \}/);
 });
+
+test("keyboard surface expands to a fixed output origin during move gestures", () => {
+    assert.match(keyboardWindow, /readonly property bool expandedSurface: root\.dragging \|\| root\.adjusting/);
+    assert.match(keyboardWindow, /readonly property real compactSurfaceX:/);
+    assert.match(keyboardWindow, /readonly property real surfaceX: root\.expandedSurface \? 0 : root\.compactSurfaceX/);
+    assert.match(keyboardWindow, /readonly property real surfaceY: root\.expandedSurface \? 0 : root\.compactSurfaceY/);
+    assert.match(keyboardWindow, /readonly property real surfaceWidth: root\.expandedSurface \? root\.screenWidth : root\.compactSurfaceWidth/);
+    assert.match(keyboardWindow, /readonly property real surfaceHeight: root\.expandedSurface \? root\.screenHeight : root\.compactSurfaceHeight/);
+    assert.match(keyboardWindow, /function moveDrag\(index, position\) \{\s*if \(root\.owner !== index \|\| !root\.surfaceSettled\)/);
+    assert.match(keyboardWindow, /enabled: root\.surfaceSettled/);
+});
