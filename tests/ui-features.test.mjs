@@ -36,3 +36,15 @@ test("handwriting canvas grows with the panel height and fills the width", () =>
     assert.match(handwritingPanel, /anchors\.bottom:\s*controls\.top/);
     assert.doesNotMatch(handwritingPanel, /height:\s*100/);
 });
+
+test("keyboard layer surface is sized to the keyboard bounds instead of the output", () => {
+    assert.match(keyboardWindow, /anchors \{ top: true; left: true \}/);
+    assert.match(keyboardWindow, /margins\.left:\s*root\.surfaceX/);
+    assert.match(keyboardWindow, /margins\.top:\s*root\.surfaceY/);
+    assert.match(keyboardWindow, /implicitWidth:\s*root\.surfaceWidth/);
+    assert.match(keyboardWindow, /implicitHeight:\s*root\.surfaceHeight/);
+    assert.match(keyboardWindow, /x:\s*root\.left - root\.surfaceX/);
+    assert.match(keyboardWindow, /x:\s*-root\.surfaceX/);
+    assert.match(keyboardWindow, /function screenPoint\(point\)/);
+    assert.doesNotMatch(keyboardWindow, /anchors \{ top: true; bottom: true; left: true; right: true \}/);
+});

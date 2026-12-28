@@ -52,7 +52,14 @@ PanelWindow {
 
     color: "transparent"
     visible: root.keyboardVisible
-    anchors { top: true; bottom: true; left: true; right: true }
+    // The layer surface is sized to the painted keyboard bounds instead of
+    // covering the whole output. A full-screen transparent overlay still makes
+    // niri composite a full-resolution surface every frame while it is mapped.
+    anchors { top: true; left: true }
+    margins.left: root.surfaceX
+    margins.top: root.surfaceY
+    implicitWidth: root.surfaceWidth
+    implicitHeight: root.surfaceHeight
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.namespace: "dms:plugins:virtualKeyboard"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -61,19 +68,28 @@ PanelWindow {
     readonly property bool split: root.backend.layoutMode === "split"
     readonly property bool adjusting: root.backend.adjustMode
     readonly property bool reduceMotion: root.backend.reduceMotion
-    readonly property string profile: "board_" + (width >= height ? "landscape" : "portrait") + "_" +
+    // Frame profiles and placement always use logical output coordinates.
+    readonly property real screenWidth: root.screen ? root.screen.width : Screen.width
+    readonly property real screenHeight: root.screen ? root.screen.height : Screen.height
+    readonly property int surfacePad: 8
+    readonly property real revealDrop: Math.min(80, root.frame.h)
+    readonly property real surfaceX: Math.max(0, Math.floor(root.left - root.surfacePad))
+    readonly property real surfaceY: Math.max(0, Math.floor(Math.min(root.homeY, root.frame.y) - root.surfacePad))
+    readonly property real surfaceWidth: Math.max(1, Math.min(root.screenWidth, Math.ceil(root.left + root.span + root.surfacePad)) - root.surfaceX)
+    readonly property real surfaceHeight: Math.max(1, Math.min(root.screenHeight, Math.ceil(Math.max(root.homeY, root.frame.y) + root.frame.h + root.revealDrop + root.surfacePad)) - root.surfaceY)
+    readonly property string profile: "board_" + (screenWidth >= screenHeight ? "landscape" : "portrait") + "_" +
                                       (split ? "split" : "full") + (floating ? "_float" : "_dock")
-    readonly property var recommended: Board.defaults(width, height, split, floating)
+    readonly property var recommended: Board.defaults(screenWidth, screenHeight, split, floating)
     readonly property var preferred: {
         const plugin = root.backend.pluginId;
         const saved = PluginService.loadPluginData(plugin, root.profile, null);
         if (saved)
-            return Board.unpack(saved, root.width, root.height, root.split);
-        const initial = Placement.initialFrame(root.recommended, root.width, root.height, root.split,
+            return Board.unpack(saved, root.screenWidth, root.screenHeight, root.split);
+        const initial = Placement.initialFrame(root.recommended, root.screenWidth, root.screenHeight, root.split,
                                                 PluginService.loadPluginData(plugin, "keyWidthPercent", 0),
                                                 PluginService.loadPluginData(plugin, "keyHeightPercent", 0),
                                                 PluginService.loadPluginData(plugin, "gapPercent", 0));
-        return Board.constrain(initial, root.width, root.height, root.split);
+        return Board.constrain(initial, root.screenWidth, root.screenHeight, root.split);
     }
     property var draft: null
     property var dragStart: null
@@ -95,7 +111,7 @@ PanelWindow {
         enabled: root.animatePosition
         NumberAnimation { duration: 125; easing.type: Easing.OutCubic }
     }
-    readonly property real panelY: root.homeY + Drag.riseOffset(Math.min(80, root.frame.h), reveal.progress)
+    readonly property real panelY: root.homeY + Drag.riseOffset(root.revealDrop, reveal.progress)
     readonly property bool blurActive: root.keyboardVisible && BlurService.enabled && BlurService.available && Theme.readableSurface.a < 1
     readonly property int workInset: editor.inset
     readonly property bool fieldKnown: editor.fieldKnown
@@ -253,7 +269,11 @@ PanelWindow {
     }
 
     function commitFrame(profile, value) {
-        root.backend.persist(profile, Board.pack(value, root.width, root.height));
+        root.backend.persist(profile, Board.pack(value, root.screenWidth, root.screenHeight));
+    }
+
+    function screenPoint(point) {
+        return Qt.point(point.x + root.surfaceX, point.y + root.surfaceY);
     }
 
     function beginDrag(index, origin) {
@@ -273,7 +293,7 @@ PanelWindow {
         const dx = position.x - root.pressPoint.x;
         const dy = position.y - root.pressPoint.y;
         root.detachReady = !root.floating && Drag.detachFromPress(root.pressPoint.x, root.pressPoint.y, position.x, position.y, 36);
-        root.draft = Board.drag(root.dragStart, "full", "group", dx, dy, root.width, root.height, root.split);
+        root.draft = Board.drag(root.dragStart, "full", "group", dx, dy, root.screenWidth, root.screenHeight, root.split);
     }
 
     function endDrag(index, position) {
@@ -287,15 +307,15 @@ PanelWindow {
             root.commitFrame(nextProfile, frame);
             root.pinRequested();
         } else if (root.floating && frame !== root.dragStart) {
-            const snap = Drag.snapToEdges(root.left, frame.y, root.span, frame.h, root.width, root.height, 24);
+            const snap = Drag.snapToEdges(root.left, frame.y, root.span, frame.h, root.screenWidth, root.screenHeight, 24);
             root.commitFrame(root.profile, { c: snap.x + root.span / 2, y: snap.y, w: frame.w, h: frame.h, g: frame.g });
         }
         root.cancelInteraction();
     }
 
     onProfileChanged: if (root.keyboardVisible) root.cancelInteraction()
-    onWidthChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
-    onHeightChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
+    onScreenWidthChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
+    onScreenHeightChanged: if (root.dragging || root.adjusting) root.cancelInteraction()
     onAdjustingChanged: {
         if (root.adjusting) {
             if (root.reserved)
@@ -332,29 +352,29 @@ PanelWindow {
     mask: Region {
         id: panels
         Region {
-            x: root.left
-            y: root.panelY
+            x: root.left - root.surfaceX
+            y: root.panelY - root.surfaceY
             width: root.frame.w
             height: root.frame.h
             radius: Theme.cornerRadius
         }
         Region {
-            x: root.right
-            y: root.panelY
+            x: root.right - root.surfaceX
+            y: root.panelY - root.surfaceY
             width: root.split ? root.frame.w : 0
             height: root.split ? root.frame.h : 0
             radius: root.split ? Theme.cornerRadius : 0
         }
         Region {
-            x: root.left + root.inset
-            y: root.panelY + root.gridTop
+            x: root.left + root.inset - root.surfaceX
+            y: root.panelY + root.gridTop - root.surfaceY
             width: root.backend.handwritingOpen ? root.span - 2 * root.inset : 0
             height: root.backend.handwritingOpen ? root.gridHeight : 0
             radius: Theme.cornerRadius
         }
         Region {
-            x: root.left + root.inset
-            y: root.panelY + root.gridTop - 54
+            x: root.left + root.inset - root.surfaceX
+            y: root.panelY + root.gridTop - 54 - root.surfaceY
             width: root.backend.voiceOpen ? root.span - 2 * root.inset : 0
             height: root.backend.voiceOpen ? 48 : 0
             radius: Theme.cornerRadiusS
@@ -364,7 +384,10 @@ PanelWindow {
 
     Item {
         id: stage
-        anchors.fill: parent
+        x: -root.surfaceX
+        y: -root.surfaceY
+        width: root.screenWidth
+        height: root.screenHeight
         enabled: !root.closing
         opacity: reveal.progress
 
@@ -388,9 +411,9 @@ PanelWindow {
                 enabled: !root.adjusting
                 onPinClicked: root.pinRequested()
                 onHideClicked: root.dismissRequested()
-                onDragStarted: origin => root.beginDrag(index, origin)
-                onDragMoved: position => root.moveDrag(index, position)
-                onDragFinished: position => root.endDrag(index, position)
+                onDragStarted: origin => root.beginDrag(index, root.screenPoint(origin))
+                onDragMoved: position => root.moveDrag(index, root.screenPoint(position))
+                onDragFinished: position => root.endDrag(index, root.screenPoint(position))
                 onDragCanceled: if (root.owner === index) root.cancelInteraction()
             }
         }

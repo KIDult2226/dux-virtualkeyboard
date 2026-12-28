@@ -4,6 +4,7 @@
 > **通用 / Universal**
 > - Tablet virtual keyboard: docked/floating modes, split numeric row, drag-to-detach, resize, 5 pages, manual dismiss persistence, Fcitx5 candidate bar/paging, WeTypeX Shift toggle, reduce-motion transitions, niri text-input geometry.
 > - Full-width handwriting and WowType voice input (mic button + live voice strip over `org.wowtype.Input`), with handwriting/keys/clipboard sharing the full keyboard area in both full and split layouts.
+> - Compact layer surface: the keyboard window is sized to the painted keyboard bounds (plus the reveal strip) instead of covering the whole output, so the compositor stops paying for a full-screen transparent overlay while the keyboard is mapped.
 > - Physical keyboard/cover detection (`keyboard_online` on newer kernels, passive-cover fallback) suppresses automatic opening without disabling manual summon; touch tap helper and Fcitx addon reopen hidden IME, wire handwriting callbacks and retap cursor focus for XWayland Fcitx5.
 >
 > **Y900 / 8E (SM8750) 专用 / specific**
