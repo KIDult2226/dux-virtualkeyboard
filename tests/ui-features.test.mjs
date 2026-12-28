@@ -59,3 +59,17 @@ test("keyboard surface expands to a fixed output origin during move gestures", (
     assert.match(keyboardWindow, /function moveDrag\(index, position\) \{\s*if \(root\.owner !== index \|\| !root\.surfaceSettled\)/);
     assert.match(keyboardWindow, /enabled: root\.surfaceSettled/);
 });
+
+test("touch drags keep the surface origin captured at touch-down", () => {
+    const dragHandle = read("DragHandle.qml");
+    assert.match(dragHandle, /property bool draggingWithTouch/);
+    assert.match(dragHandle, /function beginAt\(point, touch\)/);
+    assert.match(dragHandle, /beginAt\(root\.mapToItem\(null, touchPoints\[0\]\.x, touchPoints\[0\]\.y\), true\)/);
+    assert.match(keyboardCard, /signal dragStarted\(point origin, bool touch\)/);
+    assert.match(keyboardWindow, /property real dragMapX: 0/);
+    assert.match(keyboardWindow, /function dragScreenPoint\(point\)/);
+    assert.match(keyboardWindow, /function beginDrag\(index, origin, touch\)/);
+    assert.match(keyboardWindow, /root\.dragMapX = root\.surfaceX/);
+    assert.match(keyboardWindow, /root\.dragMapY = root\.surfaceY/);
+    assert.match(keyboardWindow, /onDragMoved: position => root\.moveDrag\(index, root\.dragScreenPoint\(position\)\)/);
+});

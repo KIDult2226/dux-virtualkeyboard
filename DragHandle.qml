@@ -25,15 +25,19 @@ Item {
     opacity: root.enabled ? 1 : 0.5
 
     property bool _dragging: false
+    // Which input delivered the current gesture. Touch coordinates stay in the
+    // surface origin from touch-down even after the layer surface moves.
+    property bool draggingWithTouch: false
     property point _lastScene: Qt.point(0, 0)
     // Latest pointer position in scene coordinates; the release point is what
     // the detach uses, so a stationary finger still lands where it is.
     property point scenePoint: Qt.point(0, 0)
 
-    function beginAt(point) {
+    function beginAt(point, touch) {
         if (!root.enabled || root._dragging)
             return;
         root._dragging = true;
+        root.draggingWithTouch = touch === true;
         root._lastScene = point;
         root.scenePoint = point;
         root.dragStarted();
@@ -116,7 +120,7 @@ Item {
         preventStealing: true
         cursorShape: Qt.SizeAllCursor
 
-        onPressed: mouse => root.beginAt(root.mapToItem(null, mouse.x, mouse.y))
+        onPressed: mouse => root.beginAt(root.mapToItem(null, mouse.x, mouse.y), false)
         onPositionChanged: mouse => {
             if (mouseArea.pressed)
                 root.updateAt(root.mapToItem(null, mouse.x, mouse.y));
@@ -133,7 +137,7 @@ Item {
 
         onPressed: touchPoints => {
             if (touchPoints.length > 0)
-                root.beginAt(root.mapToItem(null, touchPoints[0].x, touchPoints[0].y));
+                root.beginAt(root.mapToItem(null, touchPoints[0].x, touchPoints[0].y), true);
         }
         onUpdated: touchPoints => {
             if (touchPoints.length > 0)

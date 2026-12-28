@@ -107,6 +107,11 @@ PanelWindow {
     property var draft: null
     property var dragStart: null
     property point pressPoint
+    // Touch grabs keep reporting coordinates in the surface origin from
+    // touch-down even after the layer surface is expanded full-screen.
+    property bool dragFromTouch: false
+    property real dragMapX: 0
+    property real dragMapY: 0
     property int owner: -1
     readonly property bool dragging: root.owner >= 0
     property bool detachReady: false
@@ -296,6 +301,12 @@ PanelWindow {
         return Qt.point(point.x + root.surfaceX, point.y + root.surfaceY);
     }
 
+    function dragScreenPoint(point) {
+        if (root.dragFromTouch)
+            return Qt.point(point.x + root.dragMapX, point.y + root.dragMapY);
+        return root.screenPoint(point);
+    }
+
     onExpandedSurfaceChanged: {
         if (root.expandedSurface) {
             root.surfaceSettled = false;
@@ -308,12 +319,15 @@ PanelWindow {
         }
     }
 
-    function beginDrag(index, origin) {
+    function beginDrag(index, origin, touch) {
         if (root.dragging || root.adjusting || root.closing)
             return;
         if (root.reserved)
             root.reserveDropRequested();
         root.backend.cancelPendingInput();
+        root.dragFromTouch = touch === true;
+        root.dragMapX = root.surfaceX;
+        root.dragMapY = root.surfaceY;
         root.pressPoint = origin;
         root.dragStart = root.frame;
         root.owner = index;
@@ -443,9 +457,9 @@ PanelWindow {
                 enabled: !root.adjusting
                 onPinClicked: root.pinRequested()
                 onHideClicked: root.dismissRequested()
-                onDragStarted: origin => root.beginDrag(index, root.screenPoint(origin))
-                onDragMoved: position => root.moveDrag(index, root.screenPoint(position))
-                onDragFinished: position => root.endDrag(index, root.screenPoint(position))
+                onDragStarted: (origin, touch) => root.beginDrag(index, root.screenPoint(origin), touch)
+                onDragMoved: position => root.moveDrag(index, root.dragScreenPoint(position))
+                onDragFinished: position => root.endDrag(index, root.dragScreenPoint(position))
                 onDragCanceled: if (root.owner === index) root.cancelInteraction()
             }
         }

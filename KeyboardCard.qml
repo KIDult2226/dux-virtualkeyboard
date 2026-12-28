@@ -19,7 +19,7 @@ Rectangle {
 
     signal pinClicked()
     signal hideClicked()
-    signal dragStarted(point origin)
+    signal dragStarted(point origin, bool touch)
     signal dragMoved(point position)
     signal dragFinished(point position)
     signal dragCanceled()
@@ -39,7 +39,7 @@ Rectangle {
         enabled: root.movable
         gripColor: root.detachReady || root.floating ? Theme.primary : Theme.withAlpha(Theme.surfaceText, 0.5)
         fillColor: "transparent"
-        onDragStarted: root.dragStarted(grip.scenePoint)
+        onDragStarted: root.dragStarted(grip.scenePoint, grip.draggingWithTouch)
         onMoved: root.dragMoved(grip.scenePoint)
         onDragFinished: root.dragFinished(grip.scenePoint)
         onDragCanceled: root.dragCanceled()
