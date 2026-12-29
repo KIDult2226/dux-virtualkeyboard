@@ -7,6 +7,7 @@ import qs.Common
 import qs.Services
 import "board-geometry.js" as Board
 import "drag-geometry.js" as Drag
+import "keyboard-spring.js" as Spring
 import "placement.js" as Placement
 import "text-input-geometry.js" as TextInputGeometry
 
@@ -106,6 +107,8 @@ PanelWindow {
     }
     property var draft: null
     property var dragStart: null
+    property var dragSamples: []
+    property bool springsReady: false
     property point pressPoint
     // Touch grabs keep reporting coordinates in the surface origin from
     // touch-down even after the layer surface is expanded full-screen.
@@ -117,18 +120,15 @@ PanelWindow {
     property bool detachReady: false
     readonly property var resting: editor.plannedFrame
     readonly property var frame: root.draft ?? root.resting
+    readonly property real visualC: frameSpringX.value
+    readonly property real visualY: frameSpringY.value
     readonly property real span: root.split ? 2 * frame.w + frame.g : frame.w
-    readonly property real left: frame.c - root.span / 2
-    readonly property real right: frame.c + frame.g / 2
+    readonly property real left: root.visualC - root.span / 2
+    readonly property real right: root.visualC + frame.g / 2
     readonly property int inset: 10
     readonly property int gridTop: 84
     readonly property real gridHeight: Math.max(0, root.frame.h - root.gridTop - 6)
-    readonly property bool animatePosition: root.keyboardVisible && !root.reduceMotion && !root.dragging && !root.adjusting && !reveal.running
-    property real homeY: root.frame.y
-    Behavior on homeY {
-        enabled: root.animatePosition
-        NumberAnimation { duration: 125; easing.type: Easing.OutCubic }
-    }
+    readonly property real homeY: root.visualY
     readonly property real panelY: root.homeY + Drag.riseOffset(root.revealDrop, reveal.progress)
     readonly property bool blurActive: root.keyboardVisible && BlurService.enabled && BlurService.available && Theme.readableSurface.a < 1
     readonly property int workInset: editor.inset
@@ -319,6 +319,36 @@ PanelWindow {
         }
     }
 
+    function syncFrameSpring(immediate, velocityX = 0, velocityY = 0) {
+        if (!root.frame || !root.springsReady)
+            return;
+        if (immediate || root.reduceMotion) {
+            frameSpringX.snapTo(root.frame.c);
+            frameSpringY.snapTo(root.frame.y);
+            return;
+        }
+        frameSpringX.retarget(root.frame.c, velocityX);
+        frameSpringY.retarget(root.frame.y, velocityY);
+    }
+
+    function sampleDrag(x, y) {
+        const now = Date.now();
+        const samples = root.dragSamples.filter(sample => now - sample.time < Spring.velocityWindowMs);
+        samples.push({ "x": x, "y": y, "time": now });
+        root.dragSamples = samples;
+    }
+
+    onFrameChanged: {
+        if (!root.springsReady || root.dragging)
+            return;
+        root.syncFrameSpring(root.adjusting);
+    }
+
+    Component.onCompleted: {
+        root.springsReady = true;
+        root.syncFrameSpring(true);
+    }
+
     function beginDrag(index, origin, touch) {
         if (root.dragging || root.adjusting || root.closing)
             return;
@@ -331,6 +361,9 @@ PanelWindow {
         root.pressPoint = origin;
         root.dragStart = root.frame;
         root.owner = index;
+        root.dragSamples = [];
+        root.sampleDrag(root.frame.c, root.frame.y);
+        root.syncFrameSpring(true);
     }
 
     function moveDrag(index, position) {
@@ -340,6 +373,8 @@ PanelWindow {
         const dy = position.y - root.pressPoint.y;
         root.detachReady = !root.floating && Drag.detachFromPress(root.pressPoint.x, root.pressPoint.y, position.x, position.y, 36);
         root.draft = Board.drag(root.dragStart, "full", "group", dx, dy, root.screenWidth, root.screenHeight, root.split);
+        root.syncFrameSpring(true);
+        root.sampleDrag(root.draft.c, root.draft.y);
     }
 
     function endDrag(index, position) {
@@ -347,7 +382,10 @@ PanelWindow {
             return;
         root.moveDrag(index, position);
         const frame = root.frame;
-        if (root.detachReady) {
+        const detaching = root.detachReady;
+        const velocity = Spring.dragVelocity(root.dragSamples, Date.now(), Spring.velocityWindowMs);
+        root.dragSamples = [];
+        if (detaching) {
             // Persist the release position in the floating slot only.
             const nextProfile = root.profile.replace(/_dock$/, "_float");
             root.commitFrame(nextProfile, frame);
@@ -357,6 +395,10 @@ PanelWindow {
             root.commitFrame(root.profile, { c: snap.x + root.span / 2, y: snap.y, w: frame.w, h: frame.h, g: frame.g });
         }
         root.cancelInteraction();
+        if (detaching)
+            root.syncFrameSpring(true);
+        else
+            root.syncFrameSpring(false, velocity.x, velocity.y);
     }
 
     onProfileChanged: if (root.keyboardVisible) root.cancelInteraction()
@@ -391,6 +433,16 @@ PanelWindow {
             if (root.closing)
                 Qt.callLater(root.finishHide);
         }
+    }
+
+    KeyboardSpring {
+        id: frameSpringX
+        surface: stage
+    }
+
+    KeyboardSpring {
+        id: frameSpringY
+        surface: stage
     }
 
     // Both compositing and hit testing use exactly the painted rounded
