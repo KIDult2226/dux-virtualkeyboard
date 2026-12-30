@@ -32,6 +32,13 @@ private:
         if (!ic) {
             return;
         }
+        // Wayland text-input-v3 clients already reach the shell through niri's
+        // TextInputActiveChanged stream, which can distinguish a real caret from a
+        // window-level IM focus. Do not duplicate that activation here, where a GTK
+        // window focus without a text field would otherwise open the virtual keyboard.
+        if (ic->frontendName() == "wayland_v2") {
+            return;
+        }
         if (!focused_.insert(ic).second) {
             // Some X11 toolkits re-send focus-in when the user taps the same
             // input field again without a focus-out in between.
