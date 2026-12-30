@@ -384,9 +384,8 @@ PluginComponent {
         root.probeKeyBackend();
         root.probeCapabilities();
         root.ensureImeFocusSubscription();
-        // Build the key surface once up front while hidden so the first text
-        // focus does not pay the whole QML tree construction on the open path.
-        loader.active = true;
+        // The board is created on first open: a PanelWindow built before the
+        // shell window manager is ready stays unmapped when it is later shown.
     }
 
     Component.onDestruction: {
