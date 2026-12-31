@@ -17,12 +17,24 @@ test('a client inside an offset tile is measured in logical output coordinates',
     assert.equal(outputRect({ x: 4, y: 3, w: -1, h: 3 }, layout), null);
 });
 
-test('no guessing, and no movement above, outside, or between the panels', () => {
-    for (const field of [null, { x: 107, y: 90, w: 310, h: 49 }, { x: 12, y: 718, w: 98, h: 42 }, { x: 564, y: 598, w: 171, h: 56 }]) {
+test('no guessing, and no movement above or outside the keyboard envelope', () => {
+    for (const field of [null, { x: 107, y: 90, w: 310, h: 49 }, { x: 12, y: 718, w: 98, h: 42 }, { x: 1180, y: 718, w: 98, h: 42 }]) {
         const planned = place(field);
         assert.equal(planned.frame, board);
         assert.equal(planned.lift, 0);
     }
+});
+
+test('text behind the split gap lifts with the same envelope as a full keyboard', () => {
+    const gapField = { x: 564, y: 598, w: 171, h: 56 };
+    const planned = place(gapField);
+    assert.equal(planned.frame, board, 'the split frame and its gap stay untouched');
+    assert.equal(planned.lift, Math.ceil(gapField.y + gapField.h - board.y));
+    assert.deepEqual(panels(planned.frame, true), panels(board, true));
+
+    const full = { c: board.c, y: board.y, w: 2 * board.w + board.g, h: board.h, g: 0 };
+    const asFull = overlayPlan(full, false, gapField, W, H, MIN_FULL_HEIGHT);
+    assert.equal(asFull.lift, planned.lift, 'split and full keyboards lift by the same rule');
 });
 
 test('the keyboard never moves or changes its split gap; only the window lifts', () => {
@@ -122,7 +134,7 @@ test('fixed and floating position profiles both use zero-reserve overlay avoidan
     }
 });
 
-test('unknown or manually placed boards stay put; a field in the gap needs no lift', () => {
+test('unknown or manually placed boards stay put; a field in the gap lifts without moving the panels', () => {
     assert.deepEqual(overlayPlan(board, true, null, W, H, MIN_SPLIT_HEIGHT), { frame: board, lift: 0 });
     const raised = { ...board, y: 200, h: 377 };
     const field = { x: 298, y: 500, w: 310, h: 49 };
@@ -133,7 +145,7 @@ test('unknown or manually placed boards stay put; a field in the gap needs no li
     const gapField = { x: 564, y: 598, w: 171, h: 56 };
     const inGap = overlayPlan(board, true, gapField, W, H, MIN_SPLIT_HEIGHT);
     assert.equal(inGap.frame, board, 'the selected split gap is not touched');
-    assert.equal(inGap.lift, 0);
+    assert.equal(inGap.lift, Math.ceil(gapField.y + gapField.h - board.y));
 
     // An incursion into one panel lifts the window but leaves both panels and
     // the split gap exactly where the user placed them.
@@ -158,8 +170,10 @@ test('an intersecting same-input popup joins minimal lift and is capped for fiel
     assert.equal(withPopup.lift, 140, 'lift uses the popup bottom minus keyboard top');
     assert.equal(popup.y + popup.h - withPopup.lift, raised.y);
 
-    // Popup outside the panels (in the split gap) or above the keyboard is ignored.
-    assert.equal(overlayPlan(raised, true, field, W, H, MIN_SPLIT_HEIGHT, { x: 564, y: 300, w: 120, h: 100 }, 0).lift, 29);
+    // A popup in the split gap overlaps the same envelope and lifts.
+    assert.equal(overlayPlan(raised, true, field, W, H, MIN_SPLIT_HEIGHT, { x: 564, y: 300, w: 120, h: 100 }, 0).lift, 140);
+    // A popup outside the keyboard or above it is ignored.
+    assert.equal(overlayPlan(raised, true, field, W, H, MIN_SPLIT_HEIGHT, { x: 10, y: 300, w: 100, h: 100 }, 0).lift, 29);
     assert.equal(overlayPlan(raised, true, field, W, H, MIN_SPLIT_HEIGHT, { x: 202, y: 100, w: 310, h: 40 }, 0).lift, 29);
 
     // A popup can require a lift even when the field itself is above the keyboard.
@@ -217,9 +231,9 @@ test('a shallow overlap never shrinks the board or moves it below the field', ()
     assert.equal(planned.lift, Math.ceil(field.y + field.h - frame.y));
 });
 
-test('overlap respects the split gap and existing dock reservation', () => {
+test('overlap covers the full split envelope and respects existing dock reservation', () => {
     assert.equal(maxInset(board, H, 45), 359);
-    assert.equal(overlap(board, true, {x: 502, y: 695, w: 276, h: 40}), 0);
+    assert.equal(overlap(board, true, {x: 502, y: 695, w: 276, h: 40}), 286);
     assert.equal(overlap(board, false, {x: 502, y: 695, w: 276, h: 40}), 286);
     assert.equal(overlap(board, true, {x: 202, y: 399, w: 310, h: 49}), 0);
     assert.equal(overlap(board, true, {x: 298, y: 730, w: 310, h: 49}), 330);
@@ -231,14 +245,17 @@ function floating(y, h = 352) {
         layout: {tile_pos_in_workspace_view: [48, y], window_offset_in_tile: [0, 0], window_size: [634, h]}};
 }
 
-test('unreported floating field clears both panels without moving the top off screen', () => {
+test('unreported floating field clears the full split envelope without moving the top off screen', () => {
     const win = floating(420);
     const area = clientRect(win.layout);
     const move = floatingAdjustment(win, overlap(board, true, area), 34, false);
     assert.equal(area.y + area.h - move.delta, board.y);
     assert.equal(move.target, 352);
     assert.equal(overlap(board, true, clientRect(floating(34).layout)), 0);
-    assert.equal(overlap(board, true, clientRect({...win.layout, tile_pos_in_workspace_view: [560, 420], window_size: [160, 352]})), 0);
+    const gapArea = clientRect({...win.layout, tile_pos_in_workspace_view: [560, 420], window_size: [160, 352]});
+    assert.equal(overlap(board, true, gapArea), Math.ceil(gapArea.y + gapArea.h - board.y));
+    assert.equal(floatingAdjustment(win, overlap(board, true, gapArea), 34, false).delta, overlap(board, true, gapArea));
+    assert.equal(overlap(board, true, clientRect({...win.layout, tile_pos_in_workspace_view: [1180, 420], window_size: [100, 352]})), 0);
     assert.equal(clientRect({...win.layout, tile_pos_in_workspace_view: null}), null);
 });
 

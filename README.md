@@ -89,17 +89,20 @@ with Left/Right/Up/Down arrow keys; a plain tap still types one space, and a
 swipe never leaves a space behind.
 
 On niri each panel uses the desktop blur effect, leaving the center gap
-clear. By default the keyboard is a pure overlay with **zero** bottom
-reservation in both position modes (fixed at the bottom and floating): a
-field near the top (including a browser address bar), an unobstructed field,
-a field touching the keyboard top or only 1–8 px above it, and the chosen
-split gap never move or resize the keyboard or application. The keyboard
-itself never moves, resizes, or changes its split gap to avoid a field; with
-known field coordinates, when the field really intersects a panel (or the
-candidate bar), the focused window is lifted visually by only the intersecting
-amount so the field bottom meets the keyboard top (including the candidate bar
-below it). That temporary lift is absolute (never accumulated),
-leaves the window size, columns and adjacent windows unchanged, does not
+clear to touches. By default the keyboard is a pure overlay with **zero**
+bottom reservation in both position modes (fixed at the bottom and floating):
+a field near the top (including a browser address bar), an unobstructed field,
+or a field touching the keyboard top or only 1–8 px above it never moves or
+resizes the keyboard or application. The split keyboard uses the same lift
+policy as the full keyboard: both panels and the transparent gap between them
+form one keyboard envelope, so a field or popup visible behind the gap is
+lifted too. The keyboard itself never moves, resizes, or changes its split gap
+to avoid a field; with known field coordinates, when the field really
+intersects that envelope (or the candidate bar), the focused window is lifted
+visually by only the intersecting amount so the field bottom meets the
+keyboard top (including the candidate bar below it). That temporary lift is
+absolute (never accumulated), leaves the window size, columns and adjacent
+windows unchanged, does not
 resize or reflow the app, and never changes focus. It requires niri's
 `window_lift` capability (`SetWindowLift`); with an unknown field or an older
 compositor the keyboard stays a pure overlay without moving anything. A brief

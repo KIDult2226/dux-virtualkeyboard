@@ -836,29 +836,65 @@ TestCase {
         compare(editor.geometryUsed, false);
     }
 
-    function test_tap_in_gap_or_above_keyboard_never_moves() {
+    function test_field_in_split_gap_lifts_like_a_panel_field() {
+        startWithWindow();
+        const gapField = { x: 540, y: 598, w: 90, h: 56 };
+        editor.update(gapField);
+        wait(20);
+        let sent = lifts();
+        compare(sent.length, 1, "field behind the split gap lifts the window");
+        compare(sent[0].id, 7);
+        compare(sent[0].lift, Math.ceil(34 + gapField.y + gapField.h - 464));
+        compare(editor.plannedFrame.y, 464, "split frame and gap stay fixed");
+        publish(sent[0].lift);
+        wait(20);
+        clearRequests();
+        editor.update(topField());
+        wait(20);
+        sent = lifts();
+        compare(sent.length, 1, "moving above the keyboard releases the gap field lift");
+        compare(sent[0].lift, 0);
+    }
+
+    function test_tap_in_gap_lifts_and_above_keyboard_releases() {
         startWithWindow();
         editor.geometryWindowId = testCase.windowId;
         editor.geometryKind = "tap";
         editor.geometryField = { x: 600, y: 740, w: 1, h: 1 };
         editor.geometrySerial++;
         wait(20);
-        compare(lifts().length, 0, "point in the split gap is not expanded into a column");
+        let sent = lifts();
+        compare(sent.length, 1, "tap in the split gap lifts like a panel tap");
+        compare(sent[0].lift, 311);
         compare(editor.plannedFrame.y, 464);
+        publish(311);
+        wait(20);
+        clearRequests();
+
         editor.geometryField = { x: 298, y: 20, w: 1, h: 1 };
         editor.geometrySerial++;
         wait(20);
-        compare(lifts().length, 0, "point above the keyboard never moves the window");
+        sent = lifts();
+        compare(sent.length, 1, "point above the keyboard releases the lift");
+        compare(sent[0].lift, 0);
+        publish(0);
+        wait(20);
+        clearRequests();
 
-        // A complete helper field is still used even while the latest tap point
-        // sits in the split gap; the tap is never promoted to a field boundary.
+        // A complete helper field is still used while the latest tap point
+        // sits in the split gap; the field lift replaces the tap fallback.
         editor.geometryField = { x: 600, y: 740, w: 1, h: 1 };
         editor.geometrySerial++;
         wait(20);
-        compare(lifts().length, 0);
+        sent = lifts();
+        compare(sent.length, 1);
+        compare(sent[0].lift, 311);
+        publish(311);
+        wait(20);
+        clearRequests();
         editor.update(bottomField());
         wait(20);
-        const sent = lifts();
+        sent = lifts();
         compare(sent.length, 1);
         compare(sent[0].lift, 315, "complete helper field drives the lift over a gap tap");
     }

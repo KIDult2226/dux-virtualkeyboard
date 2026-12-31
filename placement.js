@@ -40,17 +40,17 @@ function naturalOutputRect(field, layout) {
     return outputRect(field, layout, false);
 }
 
-// Account for the transparent gap when determining how far to pan.
+// The split panels and their transparent gap count as one keyboard envelope,
+// matching the full keyboard for avoidance even though touches pass through the gap.
 function overlap(frame, split, field) {
     if (!field)
         return 0;
     const half = split ? frame.w + frame.g / 2 : frame.w / 2;
     if (field.y >= frame.y + frame.h || field.y + field.h <= frame.y ||
-            field.x + field.w <= frame.c - half || field.x >= frame.c + half ||
-            (split && field.x >= frame.c - frame.g / 2 && field.x + field.w <= frame.c + frame.g / 2))
+            field.x + field.w <= frame.c - half || field.x >= frame.c + half)
         return 0;
-    // Only a real intersection may move the window: touching edges or a
-    // small gap below the panel must not add an artificial margin.
+    // Only a real intersection may move the window: touching edges or a gap
+    // above the keyboard top must not add an artificial margin.
     return Math.ceil(field.y + field.h - frame.y);
 }
 
