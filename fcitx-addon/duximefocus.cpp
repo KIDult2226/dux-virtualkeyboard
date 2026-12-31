@@ -28,15 +28,31 @@ public:
 private:
     FCITX_ADDON_DEPENDENCY_LOADER(dbus, instance_->addonManager());
 
-    void handleFocusIn(InputContext *ic) {
+    static bool ignoredContext(InputContext *ic) {
         if (!ic) {
-            return;
+            return true;
         }
-        // Wayland text-input-v3 clients already reach the shell through niri's
-        // TextInputActiveChanged stream, which can distinguish a real caret from a
-        // window-level IM focus. Do not duplicate that activation here, where a GTK
-        // window focus without a text field would otherwise open the virtual keyboard.
-        if (ic->frontendName() == "wayland_v2") {
+        const auto frontend = ic->frontendName();
+        // Wayland text-input-v3 clients reach the shell through niri's
+        // TextInputActiveChanged stream, which distinguishes a real caret.
+        if (frontend == "wayland_v2") {
+            return true;
+        }
+        // Quickshell/DMS helper processes (calendar, files, shell) inherit
+        // QT_IM_MODULE=fcitx and keep a nameless dbus context focused forever.
+        // It is not an application text focus; treating it as one leaves the
+        // touch-retap watcher armed, so every tap opens the virtual keyboard.
+        if (frontend == "dbus") {
+            const auto &program = ic->program();
+            if (program.empty() || program == ".") {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void handleFocusIn(InputContext *ic) {
+        if (ignoredContext(ic)) {
             return;
         }
         if (!focused_.insert(ic).second) {

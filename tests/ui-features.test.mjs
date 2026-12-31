@@ -9,6 +9,14 @@ const keyboardCard = read("KeyboardCard.qml");
 const handwritingPanel = read("HandwritingPanel.qml");
 const keyboardWidget = read("VirtualKeyboardWidget.qml");
 const keyboardDaemon = read("VirtualKeyboardDaemon.qml");
+const imeFocusAddon = read("fcitx-addon/duximefocus.cpp");
+
+test("the IME focus bridge ignores Quickshell/Qt nameless dbus contexts", () => {
+    assert.match(imeFocusAddon, /frontend == "dbus"/);
+    assert.match(imeFocusAddon, /program\.empty\(\) \|\| program == "\."/);
+    assert.match(imeFocusAddon, /if \(ignoredContext\(ic\)\)/);
+    assert.match(imeFocusAddon, /frontend == "wayland_v2"/);
+});
 
 test("an unmapped keyboard board is rebuilt instead of staying invisible", () => {
     assert.match(keyboardDaemon, /id:\s*boardMapWatchdog/);
