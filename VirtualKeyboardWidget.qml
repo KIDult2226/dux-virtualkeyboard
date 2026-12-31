@@ -2,15 +2,16 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import qs.Common
-import qs.Widgets
 import qs.Modules.Plugins
 import qs.Services
-import qs.DCommon.Widgets
 
 PluginComponent {
     id: root
 
     property bool keyboardOpen: PluginService.getGlobalVar(root.pluginId, "open", false)
+
+    pillIcon: "keyboard"
+    pillActive: root.keyboardOpen
 
     Connections {
         target: PluginService
@@ -22,37 +23,5 @@ PluginComponent {
 
     pillClickAction: () => {
         PluginService.setGlobalVar(root.pluginId, "open", !root.keyboardOpen)
-    }
-
-    horizontalBarPill: Component {
-        StyledRect {
-            width: root.widgetThickness
-            height: root.widgetThickness
-            radius: Theme.cornerRadius
-            color: root.keyboardOpen ? Theme.primaryContainer : Theme.surfaceContainerHigh
-
-            DIcon {
-                anchors.centerIn: parent
-                name: "keyboard"
-                size: root.iconSize
-                color: root.keyboardOpen ? Theme.primary : Theme.surfaceText
-            }
-        }
-    }
-
-    verticalBarPill: Component {
-        StyledRect {
-            width: root.widgetThickness
-            height: root.widgetThickness
-            radius: Theme.cornerRadius
-            color: root.keyboardOpen ? Theme.primaryContainer : Theme.surfaceContainerHigh
-
-            DIcon {
-                anchors.centerIn: parent
-                name: "keyboard"
-                size: root.iconSize
-                color: root.keyboardOpen ? Theme.primary : Theme.surfaceText
-            }
-        }
     }
 }

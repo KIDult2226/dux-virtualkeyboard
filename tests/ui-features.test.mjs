@@ -7,6 +7,15 @@ const candidateBar = read("CandidateBar.qml");
 const keyboardWindow = read("KeyboardWindow.qml");
 const keyboardCard = read("KeyboardCard.qml");
 const handwritingPanel = read("HandwritingPanel.qml");
+const keyboardWidget = read("VirtualKeyboardWidget.qml");
+
+test("bar pill lets Dux own its padding, radius and slot width", () => {
+    assert.match(keyboardWidget, /pillIcon:\s*"keyboard"/);
+    assert.match(keyboardWidget, /pillActive:\s*root\.keyboardOpen/);
+    assert.doesNotMatch(keyboardWidget, /horizontalBarPill:/);
+    assert.doesNotMatch(keyboardWidget, /verticalBarPill:/);
+    assert.doesNotMatch(keyboardWidget, /width:\s*root\.widgetThickness/);
+});
 
 test("candidate bar keeps the mic voice button wired to the backend", () => {
     assert.match(candidateBar, /iconName:\s*"mic"/);
