@@ -29,6 +29,7 @@ PluginComponent {
     property int closeSeq: 0
     property real lastCloseAt: 0
     property bool liftSupported: false
+    property int boardRebuilds: 0
     property bool trustedInputSupported: false
     property bool textInputGeometrySupported: false
     property bool capsProbed: false
@@ -295,6 +296,7 @@ PluginComponent {
                 return;
             }
             if (!root.openRequested) {
+                root.boardRebuilds = 0;
                 // Historical `dockOnAutoShow` is intentionally not migrated:
                 // older installs can still carry it as true and it must not
                 // force the new zero-reservation overlay back into docked mode.
@@ -422,6 +424,36 @@ PluginComponent {
         ShowGate.closed(root.showGate);
         PluginService.setGlobalVar(root.pluginId, "open", false);
         root.setImeActive(false);
+    }
+
+    // A PanelWindow created before the shell window manager was ready never
+    // maps, and later show() calls only flip its visible flag. Rebuild when
+    // the first frame never arrives.
+    function rebuildUnmappedBoard() {
+        if (!root.openRequested || !root.board || root.board.layerReady || root.board.closing)
+            return;
+        if (root.boardRebuilds >= 6) {
+            console.warn("virtualKeyboard: board layer did not map after retries");
+            loader.active = false;
+            root.finishClose();
+            return;
+        }
+        root.boardRebuilds += 1;
+        console.warn("virtualKeyboard: board layer did not map; recreating", root.boardRebuilds);
+        loader.active = false;
+        Qt.callLater(() => {
+            if (root.openRequested)
+                loader.active = true;
+        });
+    }
+
+    Timer {
+        id: boardMapWatchdog
+        interval: 1500
+        repeat: false
+        running: root.openRequested && root.board !== null && root.board.keyboardVisible &&
+                 !root.board.closing && !root.board.layerReady
+        onTriggered: root.rebuildUnmappedBoard()
     }
 
     LazyLoader {

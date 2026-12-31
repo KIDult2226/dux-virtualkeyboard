@@ -8,6 +8,15 @@ const keyboardWindow = read("KeyboardWindow.qml");
 const keyboardCard = read("KeyboardCard.qml");
 const handwritingPanel = read("HandwritingPanel.qml");
 const keyboardWidget = read("VirtualKeyboardWidget.qml");
+const keyboardDaemon = read("VirtualKeyboardDaemon.qml");
+
+test("an unmapped keyboard board is rebuilt instead of staying invisible", () => {
+    assert.match(keyboardDaemon, /id:\s*boardMapWatchdog/);
+    assert.match(keyboardDaemon, /root\.board\.layerReady/);
+    assert.match(keyboardDaemon, /root\.boardRebuilds/);
+    assert.match(keyboardDaemon, /loader\.active = false/);
+    assert.match(keyboardDaemon, /Qt\.callLater\(\(\) => \{[\s\S]*?loader\.active = true/);
+});
 
 test("bar pill lets Dux own its padding, radius and slot width", () => {
     assert.match(keyboardWidget, /pillIcon:\s*"keyboard"/);
