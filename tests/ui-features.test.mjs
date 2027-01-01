@@ -40,12 +40,15 @@ test("the daemon has one completion handler for whitelist and runtime setup", ()
     assert.match(keyboardDaemon, /root\.ensureImeFocusSubscription\(\)/);
 });
 
-test("an unmapped keyboard board is rebuilt instead of staying invisible", () => {
+test("an unmapped keyboard board is rebuilt with the fresh loader item shown", () => {
     assert.match(keyboardDaemon, /id:\s*boardMapWatchdog/);
-    assert.match(keyboardDaemon, /root\.board\.layerReady/);
+    assert.match(keyboardDaemon, /function showLoadedBoard\(\)[\s\S]*?const board = loader\.item as KeyboardWindow/);
+    assert.match(keyboardDaemon, /function rebuildUnmappedBoard\(\)[\s\S]*?const board = loader\.item as KeyboardWindow/);
+    assert.match(keyboardDaemon, /board\.layerReady/);
     assert.match(keyboardDaemon, /root\.boardRebuilds/);
     assert.match(keyboardDaemon, /loader\.active = false/);
-    assert.match(keyboardDaemon, /Qt\.callLater\(\(\) => \{[\s\S]*?loader\.active = true/);
+    assert.match(keyboardDaemon, /onItemChanged:\s*root\.showLoadedBoard\(\)/);
+    assert.match(keyboardDaemon, /Qt\.callLater\(\(\) => \{[\s\S]*?loader\.active = true;\s*root\.showLoadedBoard\(\);/);
 });
 
 test("bar pill lets Dux own its padding, radius and slot width", () => {

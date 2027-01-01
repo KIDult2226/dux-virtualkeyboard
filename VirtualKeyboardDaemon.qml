@@ -475,8 +475,17 @@ PluginComponent {
     // A PanelWindow created before the shell window manager was ready never
     // maps, and later show() calls only flip its visible flag. Rebuild when
     // the first frame never arrives.
+    function showLoadedBoard() {
+        if (!root.openRequested)
+            return;
+        const board = loader.item as KeyboardWindow;
+        if (board)
+            board.show();
+    }
+
     function rebuildUnmappedBoard() {
-        if (!root.openRequested || !root.board || root.board.layerReady || root.board.closing)
+        const board = loader.item as KeyboardWindow;
+        if (!root.openRequested || !board || board.layerReady || board.closing)
             return;
         if (root.boardRebuilds >= 6) {
             console.warn("virtualKeyboard: board layer did not map after retries");
@@ -488,8 +497,10 @@ PluginComponent {
         console.warn("virtualKeyboard: board layer did not map; recreating", root.boardRebuilds);
         loader.active = false;
         Qt.callLater(() => {
-            if (root.openRequested)
-                loader.active = true;
+            if (!root.openRequested)
+                return;
+            loader.active = true;
+            root.showLoadedBoard();
         });
     }
 
@@ -505,7 +516,7 @@ PluginComponent {
     LazyLoader {
         id: loader
         active: false
-        onItemChanged: if (root.openRequested) root.board?.show()
+        onItemChanged: root.showLoadedBoard()
         KeyboardWindow {
             backend: keyboardBackend
             floating: root.floating
