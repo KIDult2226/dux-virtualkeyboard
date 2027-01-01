@@ -31,6 +31,14 @@ test("native Wayland fallback sends app identity for the plugin whitelist", () =
     assert.match(keyboardSettings, /WaylandImeApps\.toggle/);
 });
 
+test("the daemon has one completion handler for whitelist and runtime setup", () => {
+    const completionHandlers = keyboardDaemon.match(/\bComponent\.onCompleted\s*:/g) ?? [];
+    assert.equal(completionHandlers.length, 1, "QML rejects multiple Component.onCompleted assignments");
+    assert.match(keyboardDaemon, /Component\.onCompleted:\s*\{[\s\S]*?root\.loadWaylandImeAutoShowApps\(\)/);
+    assert.match(keyboardDaemon, /root\.probeKeyBackend\(\)/);
+    assert.match(keyboardDaemon, /root\.ensureImeFocusSubscription\(\)/);
+});
+
 test("an unmapped keyboard board is rebuilt instead of staying invisible", () => {
     assert.match(keyboardDaemon, /id:\s*boardMapWatchdog/);
     assert.match(keyboardDaemon, /root\.board\.layerReady/);

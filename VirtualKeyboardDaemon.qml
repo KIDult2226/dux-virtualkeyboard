@@ -61,8 +61,6 @@ PluginComponent {
     onOpenRequestedChanged: root.updateTouchRetapWatcher()
     onFocusedIdChanged: if (root.keyboardOpen && !root.board.closing) root.resetInput()
 
-    Component.onCompleted: root.loadWaylandImeAutoShowApps()
-
     Connections {
         target: root
 
@@ -429,6 +427,7 @@ PluginComponent {
     }
 
     Component.onCompleted: {
+        root.loadWaylandImeAutoShowApps();
         ShowGate.setAutoEnabled(root.showGate, root.autoShowNoKeyboard);
         root.probeKeyBackend();
         root.probeCapabilities();
