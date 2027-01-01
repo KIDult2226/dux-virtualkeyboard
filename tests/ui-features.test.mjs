@@ -29,6 +29,7 @@ test("native Wayland fallback sends app identity for the plugin whitelist", () =
     assert.match(keyboardSettings, /原生 Wayland 应用自动唤起白名单/);
     assert.match(keyboardSettings, /waylandImeAutoShowApps/);
     assert.match(keyboardSettings, /WaylandImeApps\.toggle/);
+    assert.match(keyboardSettings, /^import Quickshell$/m, "DesktopEntries is provided by Quickshell");
 });
 
 test("the daemon has one completion handler for whitelist and runtime setup", () => {
