@@ -1,4 +1,5 @@
 #include <memory>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
@@ -33,10 +34,11 @@ private:
             return true;
         }
         const auto frontend = ic->frontendName();
-        // Wayland text-input-v3 clients reach the shell through niri's
-        // TextInputActiveChanged stream, which distinguishes a real caret.
+        // Forward native Wayland contexts too. The virtual-keyboard plugin
+        // applies its persisted app_id allowlist before accepting this fallback;
+        // keeping policy there lets users opt in without rebuilding Fcitx.
         if (frontend == "wayland_v2") {
-            return true;
+            return false;
         }
         // Quickshell/DMS helper processes (calendar, files, shell) inherit
         // QT_IM_MODULE=fcitx and keep a nameless dbus context focused forever.
@@ -58,14 +60,10 @@ private:
         if (!focused_.insert(ic).second) {
             // Some X11 toolkits re-send focus-in when the user taps the same
             // input field again without a focus-out in between.
-            emitRetapped();
+            emitRetapped(ic);
             return;
         }
-        if (focused_.size() == 1) {
-            emitFocus(true);
-        } else {
-            emitRetapped();
-        }
+        emitFocus(true, ic);
     }
 
     void handleFocusOut(InputContext *ic) {
@@ -73,7 +71,7 @@ private:
             return;
         }
         if (focused_.empty()) {
-            emitFocus(false);
+            emitFocus(false, ic);
         }
     }
 
@@ -81,27 +79,32 @@ private:
         if (ic && focused_.contains(ic)) {
             // A tap in an already focused text field moves the caret or
             // selection and makes the client update its cursor rectangle.
-            emitRetapped();
+            emitRetapped(ic);
         }
     }
 
-    void emitFocus(bool active) {
+    void emitFocus(bool active, InputContext *ic) {
         if (!bus_) {
             return;
         }
+        const std::string frontend = ic ? std::string(ic->frontendName()) : "";
+        const std::string program = ic ? ic->program() : "";
         auto msg = bus_->createSignal("/org/dux/ImeFocus",
                                       "org.dux.ImeFocus1", "FocusChanged");
-        msg << active;
+        msg << active << frontend << program;
         msg.send();
         bus_->flush();
     }
 
-    void emitRetapped() {
+    void emitRetapped(InputContext *ic) {
         if (!bus_) {
             return;
         }
+        const std::string frontend = ic ? std::string(ic->frontendName()) : "";
+        const std::string program = ic ? ic->program() : "";
         auto msg = bus_->createSignal("/org/dux/ImeFocus",
                                       "org.dux.ImeFocus1", "Retapped");
+        msg << frontend << program;
         msg.send();
         bus_->flush();
     }

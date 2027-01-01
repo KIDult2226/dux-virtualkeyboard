@@ -9,6 +9,7 @@ import qs.Modules.Plugins
 import "fcitx-support.js" as FcitxSupport
 import "show-gate.js" as ShowGate
 import "niri-compat.js" as NiriCompat
+import "wayland-ime-apps.js" as WaylandImeApps
 
 PluginComponent {
     id: root
@@ -35,6 +36,7 @@ PluginComponent {
     property bool capsProbed: false
     property string imeFocusSubscriptionId: ""
     property string imeRetapSubscriptionId: ""
+    property var waylandImeAutoShowApps: WaylandImeApps.defaultAppIds()
     property bool waylandTextInputActive: false
     property bool imeTextInputActive: false
     readonly property KeyboardWindow board: loader.item as KeyboardWindow
@@ -58,6 +60,26 @@ PluginComponent {
     onKeyboardOpenChanged: root.updateTouchRetapWatcher()
     onOpenRequestedChanged: root.updateTouchRetapWatcher()
     onFocusedIdChanged: if (root.keyboardOpen && !root.board.closing) root.resetInput()
+
+    Component.onCompleted: root.loadWaylandImeAutoShowApps()
+
+    Connections {
+        target: root
+
+        function onPluginServiceChanged() {
+            root.loadWaylandImeAutoShowApps();
+        }
+    }
+
+    Connections {
+        target: root.pluginService
+        enabled: root.pluginService !== null
+
+        function onPluginDataChanged(changedPluginId) {
+            if (changedPluginId === root.pluginId)
+                root.loadWaylandImeAutoShowApps();
+        }
+    }
 
     // Every visibility decision goes through show-gate.js: automatic requests
     // are gated by the setting and by a physically attached keyboard; manual
@@ -146,6 +168,18 @@ PluginComponent {
         root.applyGate(ShowGate.retapped(root.showGate), "ime_retap");
     }
 
+    function loadWaylandImeAutoShowApps() {
+        const saved = root.pluginService
+            ? root.pluginService.loadPluginData(root.pluginId, "waylandImeAutoShowApps", WaylandImeApps.defaultAppIds())
+            : WaylandImeApps.defaultAppIds();
+        root.waylandImeAutoShowApps = WaylandImeApps.normalizeAppIds(saved);
+    }
+
+    function isImeContextAllowed(frontend, program) {
+        const focused = (NiriService.windows ?? []).find(window => window.is_focused);
+        return WaylandImeApps.isContextAllowed(frontend, root.waylandImeAutoShowApps, program, focused?.app_id);
+    }
+
     function touchRetapNeeded() {
         return root.imeTextInputActive && !root.keyboardOpen && !root.openRequested && !root.blocked;
     }
@@ -211,6 +245,13 @@ PluginComponent {
         if (!subscriptionId)
             return;
         if (subscriptionId === root.imeRetapSubscriptionId) {
+            const retapBody = data ? data.body : null;
+            const retapFrontend = Array.isArray(retapBody) ? String(retapBody[0] ?? "") : "";
+            const retapProgram = Array.isArray(retapBody) ? String(retapBody[1] ?? "") : "";
+            if (!root.isImeContextAllowed(retapFrontend, retapProgram)) {
+                root.clearImeTextInput("ime_wayland_app_not_allowed");
+                return;
+            }
             root.onImeRetapped();
             return;
         }
@@ -218,9 +259,15 @@ PluginComponent {
             return;
         const body = data ? data.body : null;
         const active = Array.isArray(body) ? body[0] === true : body === true;
+        const frontend = Array.isArray(body) ? String(body[1] ?? "") : "";
+        const program = Array.isArray(body) ? String(body[2] ?? "") : "";
+        if (active && !root.isImeContextAllowed(frontend, program)) {
+            root.clearImeTextInput("ime_wayland_app_not_allowed");
+            return;
+        }
         if (active)
             root.onImeTextInputActivated("ime_text_input");
-        else
+        else if (root.isImeContextAllowed(frontend, program))
             root.scheduleImeTextInputRelease();
     }
 

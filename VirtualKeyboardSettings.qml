@@ -1,10 +1,54 @@
 import QtQuick
+import Quickshell.Widgets
 import qs.Common
+import qs.Services
 import qs.Widgets
+import qs.DCommon.Widgets
 import qs.Modules.Plugins
+import qs.Modules.Settings.Widgets
+import "wayland-ime-apps.js" as WaylandImeApps
 
 PluginSettings {
+    id: root
+
     pluginId: "virtualKeyboard"
+
+    property string waylandAppSearchQuery: ""
+    property var waylandImeAutoShowApps: WaylandImeApps.defaultAppIds()
+
+    readonly property var waylandImeAppRows: WaylandImeApps.rows(
+        DesktopEntries.applications?.values ?? [], waylandImeAutoShowApps, waylandAppSearchQuery)
+
+    Component.onCompleted: root.loadWaylandImeAutoShowApps()
+
+    Connections {
+        target: root
+
+        function onPluginServiceChanged() {
+            root.loadWaylandImeAutoShowApps();
+        }
+    }
+
+    Connections {
+        target: root.pluginService
+        enabled: root.pluginService !== null
+
+        function onPluginDataChanged(changedPluginId) {
+            if (changedPluginId === root.pluginId)
+                root.loadWaylandImeAutoShowApps();
+        }
+    }
+
+    function loadWaylandImeAutoShowApps() {
+        const saved = root.loadValue("waylandImeAutoShowApps", WaylandImeApps.defaultAppIds());
+        root.waylandImeAutoShowApps = WaylandImeApps.normalizeAppIds(saved);
+    }
+
+    function setWaylandImeAutoShowApp(appId, enabled) {
+        const next = WaylandImeApps.toggle(root.waylandImeAutoShowApps, appId, enabled);
+        root.waylandImeAutoShowApps = next;
+        root.saveValue("waylandImeAutoShowApps", next);
+    }
 
     StyledText {
         width: parent.width
@@ -75,6 +119,84 @@ PluginSettings {
         label: "无实体键盘时允许自动弹出"
         description: "仅在应用请求时（例如 Fcitx5 的 ShowVirtualKeyboard）且当前没有实体键盘、此开关开启时才自动打开。启动时不会自动弹出；接入实体键盘后自动请求被忽略；断开键盘只解除拦截，不会立即弹出。手动打开（托盘 / 药丸 / IPC）始终可用，接入键盘也不会关闭手动打开的键盘。实体键盘通过 /proc/bus/input/devices 结合 udev 热插拔识别，不轮询。"
         defaultValue: true
+    }
+
+    SettingsCard {
+        width: parent.width
+        title: "原生 Wayland 应用自动唤起白名单"
+        settingKey: "waylandImeAutoShowApps"
+        iconName: "apps"
+
+        SettingsNoteRow {
+            width: parent.width
+            paintBackground: false
+            text: "仅控制 Fcitx5 原生 Wayland 焦点回退：当应用没有向 niri 提供可用光标位置时，白名单内的应用仍可自动弹出键盘。其他应用继续使用 niri 的文本输入激活判断；XWayland / WPS 路径不受此白名单影响。默认启用 PiliPlus。"
+        }
+
+        DTextField {
+            id: waylandAppSearchField
+
+            width: parent.width
+            outlined: true
+            labelText: "搜索应用名称或 App ID"
+            text: root.waylandAppSearchQuery
+            onTextEdited: root.waylandAppSearchQuery = waylandAppSearchField.text
+        }
+
+        SettingsRow {
+            visible: root.waylandImeAppRows.length === 0
+            title: "没有匹配的应用"
+            subtitle: "请尝试其他名称或 App ID"
+            resetKeys: []
+        }
+
+        Repeater {
+            model: root.waylandImeAppRows
+
+            delegate: SettingsRow {
+                id: waylandAppRow
+
+                required property var modelData
+
+                title: modelData.name
+                singleLineTitle: true
+                subtitle: modelData.id
+                clickable: true
+                resetKeys: []
+                onClicked: root.setWaylandImeAutoShowApp(waylandAppRow.modelData.id, !waylandAppRow.modelData.enabled)
+
+                leading: Item {
+                    width: 28
+                    height: 28
+
+                    IconImage {
+                        id: waylandAppIcon
+
+                        anchors.fill: parent
+                        implicitSize: 28
+                        source: waylandAppRow.modelData.icon ? Paths.resolveIconPath(waylandAppRow.modelData.icon) : ""
+                        asynchronous: true
+                        visible: waylandAppRow.modelData.icon !== "" && status === Image.Ready
+                    }
+
+                    DIcon {
+                        anchors.centerIn: parent
+                        visible: !waylandAppIcon.visible
+                        name: "apps"
+                        size: 20
+                        color: Theme.onSurfaceVariant
+                    }
+                }
+
+                DToggle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    hideText: true
+                    text: waylandAppRow.modelData.name
+                    checked: waylandAppRow.modelData.enabled
+                    onToggled: checked => root.setWaylandImeAutoShowApp(waylandAppRow.modelData.id, checked)
+                }
+            }
+        }
     }
 
     ToggleSetting {

@@ -9,13 +9,26 @@ const keyboardCard = read("KeyboardCard.qml");
 const handwritingPanel = read("HandwritingPanel.qml");
 const keyboardWidget = read("VirtualKeyboardWidget.qml");
 const keyboardDaemon = read("VirtualKeyboardDaemon.qml");
+const keyboardSettings = read("VirtualKeyboardSettings.qml");
 const imeFocusAddon = read("fcitx-addon/duximefocus.cpp");
 
 test("the IME focus bridge ignores Quickshell/Qt nameless dbus contexts", () => {
     assert.match(imeFocusAddon, /frontend == "dbus"/);
     assert.match(imeFocusAddon, /program\.empty\(\) \|\| program == "\."/);
     assert.match(imeFocusAddon, /if \(ignoredContext\(ic\)\)/);
+});
+
+test("native Wayland fallback sends app identity for the plugin whitelist", () => {
     assert.match(imeFocusAddon, /frontend == "wayland_v2"/);
+    assert.match(imeFocusAddon, /return false;/);
+    assert.match(imeFocusAddon, /msg << active << frontend << program/);
+    assert.match(imeFocusAddon, /msg << frontend << program/);
+    assert.match(keyboardDaemon, /waylandImeAutoShowApps/);
+    assert.match(keyboardDaemon, /function isImeContextAllowed\(frontend, program\)/);
+    assert.match(keyboardDaemon, /root\.isImeContextAllowed\(frontend, program\)/);
+    assert.match(keyboardSettings, /原生 Wayland 应用自动唤起白名单/);
+    assert.match(keyboardSettings, /waylandImeAutoShowApps/);
+    assert.match(keyboardSettings, /WaylandImeApps\.toggle/);
 });
 
 test("an unmapped keyboard board is rebuilt instead of staying invisible", () => {

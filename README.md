@@ -177,15 +177,22 @@ screen tap and reopen the keyboard; it never grabs the touchscreen.
 For XWayland/Fcitx4 clients such as WPS, build and install the bundled
 `fcitx-addon/duximefocus.cpp` into `/usr/lib/fcitx5/libduximefocus.so` and
 `/usr/share/fcitx5/addon/duximefocus.conf`, then restart Fcitx5. It watches all
-Fcitx5 input contexts and broadcasts `org.dux.ImeFocus1.FocusChanged` and
-`Retapped` on the session bus. Optional handwriting recognition uses the
-separate `dux-handwriting` D-Bus service (`org.fcitx.Fcitx5.Handwriting`).
+eligible Fcitx5 input contexts and broadcasts `org.dux.ImeFocus1.FocusChanged`
+and `Retapped` on the session bus, including the frontend and app ID. Native
+Wayland contexts are filtered by the virtual-keyboard plugin's persisted app
+allowlist before using the FocusIn fallback; the default entry is PiliPlus,
+whose Flutter GTK runner may not publish a caret rect until composition starts.
+Optional handwriting recognition uses the separate
+`dux-handwriting` D-Bus service (`org.fcitx.Fcitx5.Handwriting`).
 
 For this fork install `dux-plugin-virtualkeyboard` from the
 [desktop stack](https://github.com/KIDult2226/desktop-env-forks) together
 with the matching Dux and niri builds. Enable `virtualKeyboard` in Dux
-Settings → Plugins. A user copy with the same ID can shadow the system
-plugin in `/etc/xdg/quickshell/dms-plugins/virtualKeyboard/`.
+Settings → Plugins. The plugin settings page has an app-level whitelist for
+the native Wayland Fcitx fallback (PiliPlus is enabled by default); its value
+is stored in DMS settings and is not replaced by desktop package updates. A
+user copy with the same ID can shadow the system plugin in
+`/etc/xdg/quickshell/dms-plugins/virtualKeyboard/`.
 
 The plugin registry and the Nix example below refer to the upstream plugin,
 not this fork. For automatic opening use a Wayland input method such as
@@ -345,9 +352,10 @@ centre. Each half keeps its own number keys and punctuation pages.
 - The keyboard opens itself on a text-input activation forwarded by Dux
   (`NiriService.textInputActiveChanged`), on Fcitx5's `org.dux.ImeFocus1`
   broadcast (emitted by the bundled `fcitx-addon/duximefocus.cpp` bridge for
-  every Fcitx5 input context, including XWayland/XIM/Fcitx4 clients such as
-  WPS), or on Fcitx5's virtual-keyboard request, but only when no physical
-  keyboard is attached and the setting above allows it. Connecting a keyboard closes only an automatically opened
+  eligible XWayland/XIM/Fcitx4 clients such as WPS and native Wayland apps
+  enabled in the plugin's app_id allowlist), or on Fcitx5's virtual-keyboard
+  request, but only when no physical keyboard is attached and the setting
+  above allows it. Connecting a keyboard closes only an automatically opened
   board; a manual one stays, and manual open/toggle/pill always works.
   Disconnecting a keyboard merely lifts the suppression — it does not pop the
   keyboard. Closing it by hand suppresses duplicate IME requests. A new
